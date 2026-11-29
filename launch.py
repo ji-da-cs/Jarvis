@@ -22,7 +22,11 @@ sentence: <<board:show Demo assembly>>, <<board:hologram Demo assembly>>,
 <<board:disassemble>>, <<board:assemble>>, <<board:hover>>, <<board:reset>>,
 <<board:clear>>. Show accepts a unique filename/stem from any media subfolder
 (models, fx, holo, misc); hologram accepts only .glb/.gltf models.
-disassemble/assemble/hover optionally accept a title. Never invent other tags.
+disassemble/assemble/hover optionally accept a title. PDF slide decks in
+media/slides present full screen: <<board:slides>> (or <<board:slides NAME>>),
+<<board:slide next>>, <<board:slide previous>>, <<board:slide first>>,
+<<board:slide last>>, <<board:slide N>>, and <<board:slides off>>. Never invent
+other tags.
 Tags execute when their accompanying sentence starts playing. Always include a
 spoken sentence after a tag. Board actions only affect this local visual stage.
 For available models and props read vendor/barehands/media or GET /props at board_url.
