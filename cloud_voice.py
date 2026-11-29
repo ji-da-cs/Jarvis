@@ -16,6 +16,48 @@ ROOT = Path(__file__).resolve().parent
 MAX_AUDIO = 8 * 1024 * 1024
 MAX_SECONDS = 30
 TAGS = re.compile(r'<<([^<>]{1,80})>>')
+NUMBERS = {w: i for i, w in enumerate(
+    'zero one two three four five six seven eight nine ten eleven twelve thirteen '
+    'fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split())}
+NUMBERS.update({'first': 1, 'second': 2, 'third': 3, 'fourth': 4, 'fifth': 5,
+                'sixth': 6, 'seventh': 7, 'eighth': 8, 'ninth': 9, 'tenth': 10,
+                # Whisper often hears "slide two/four" as "slide to/for".
+                'to': 2, 'too': 2, 'for': 4})
+DECK_WORDS = r'(?:presentation|slides?|slideshow|slide show|deck)'
+
+
+def spoken_slide(phrase):
+    """Map a spoken presentation phrase to a board direction, else None.
+
+    Deterministic, so a deck can be driven with no agent account. Whisper adds
+    punctuation and filler, so both are stripped before matching.
+    """
+    words = re.sub(r"[^\w\s']", ' ', phrase.casefold())
+    words = re.sub(r'^(?:(?:hey|ok|okay)\s+)?jarvis\s+', '', ' '.join(words.split()))
+    words = re.sub(r'\s+(?:please|now)$', '', words).strip()
+    if re.fullmatch(rf'(?:end|stop|close|exit|quit|hide)(?: the)? {DECK_WORDS}', words):
+        return 'board:slides off'
+    match = re.fullmatch(
+        rf'(?:start|begin|open|launch|show)(?: the| my| our)? {DECK_WORDS}(?: (?:for |called |named )?(.+))?'
+        rf'|(?:present|start presenting)(?: (.+))?', words)
+    if match:
+        name = match.group(1) or match.group(2) or ''
+        return ('board:slides ' + name).strip()
+    if re.fullmatch(r'(?:(?:go to |show )?(?:the )?next(?: slide| page)?|forward|next one)', words):
+        return 'board:slide next'
+    if re.fullmatch(r'(?:(?:go to |show )?(?:the )?previous(?: slide| page)?|(?:go )?back(?: one)?(?: slide)?|last one)', words):
+        return 'board:slide previous'
+    if re.fullmatch(r'(?:go to |show )?(?:the )?first slide|(?:go )?back to (?:the )?(?:start|beginning)', words):
+        return 'board:slide first'
+    if re.fullmatch(r'(?:go to |show )?(?:the )?(?:last|final) slide', words):
+        return 'board:slide last'
+    match = re.fullmatch(r'(?:(?:go|jump|skip) to |show )?(?:the )?(?:slide|page)(?: number)? (\w+)', words)
+    if match:
+        word = match.group(1)
+        number = int(word) if word.isdigit() else NUMBERS.get(word)
+        if number:
+            return f'board:slide {number}'
+    return None
 
 
 class VoiceError(Exception):
@@ -83,6 +125,11 @@ class CloudVoice:
                 'models, fx, holo or misc folders), <<board:hologram MODEL NAME>>, '
                 '<<board:disassemble>>, <<board:assemble>>, <<board:hover>>, '
                 '<<board:clear>>, or <<board:reset>>. Use only files in the supplied catalog. '
+                '<<board:slides>> or <<board:slides DECK NAME>> presents a PDF slide '
+                'deck full screen; <<board:slide next>>, <<board:slide previous>>, '
+                '<<board:slide first>>, <<board:slide last>> or <<board:slide N>> '
+                'changes slide; <<board:slides off>> ends the presentation. The '
+                'scene "slides" field says which deck and page is showing. '
                 'Do not claim an action rendered; the browser must consume it. '
                 'Do not emit any other tag or filesystem command.'))
         chunks = []
@@ -104,14 +151,20 @@ class CloudVoice:
     def answer(self, text):
         # Exact board commands remain useful without an agent account.
         phrase = text.strip().rstrip('.!?').strip()
-        direct = re.fullmatch(r'(show|hologram|disassemble|assemble|hover|reset|clear)(?:\s+(.+))?',
+        slide = spoken_slide(phrase)
+        if slide:
+            # Short confirmations: a presenter does not want a sentence per slide.
+            reply = ('Presentation ended.' if slide == 'board:slides off' else
+                     'Starting the presentation.' if slide.startswith('board:slides') else '')
+            return f'<<{slide}>>' + reply
+        direct = re.fullmatch(r'(show|hologram|disassemble|assemble|hover|reset|clear|slides?)(?:\s+(.+))?',
                               phrase, re.IGNORECASE)
         if direct:
             verb, target = direct.groups()
             direction = 'board:' + verb.lower() + ((' ' + target) if target else '')
             return f'<<{direction}>>Board command queued: {verb.lower()}.'
         if not self.agent:
-            raise VoiceError('Agent mode is off. Try “show Demo assembly”, “show fireball”, “disassemble”, or “assemble”; start with --cloud-agent for conversation.', 503)
+            raise VoiceError('Agent mode is off. Try “start the presentation”, “next slide”, “show Demo assembly”, or “disassemble”; start with --cloud-agent for conversation.', 503)
         return asyncio.run(asyncio.wait_for(self.ask_agent(text), timeout=90))
 
     def turn(self, *, audio=None, text=None):
