@@ -26,6 +26,11 @@ def request(base, path, payload=None):
 
 
 MODEL_SUFFIXES = ('.glb', '.gltf')
+DECK_SUFFIX = '.pdf'
+# "slide <where>": a page number or one of these relative moves.
+SLIDE_MOVES = {'next': 'next', 'forward': 'next', 'previous': 'prev',
+               'prev': 'prev', 'back': 'prev', 'first': 'first', 'start': 'first',
+               'last': 'last', 'end': 'last'}
 # Spoken verb -> stage action. "disassemble" drives the stage's explode view.
 VERBS = {'disassemble': 'explode', 'assemble': 'assemble', 'hover': 'hover'}
 
@@ -37,16 +42,33 @@ def media_paths(tree):
         yield from media_paths(child)
 
 
-def find_media(target, base):
+def find_media(target, base, suffixes=None):
     paths = list(media_paths(request(base, '/props')))
+    if suffixes:
+        paths = [p for p in paths if PurePosixPath(p).suffix.lower() in suffixes]
     key = target.casefold()
     # Exact match on path, path without extension, or file stem; else substring.
     exact = [p for p in paths if key in (p.casefold(), str(PurePosixPath(p).with_suffix('')).casefold(),
                                          PurePosixPath(p).stem.casefold())]
     matches = exact or [p for p in paths if key in p.casefold()]
     if len(matches) != 1:
-        raise ValueError(f'Name must match exactly one media file: {target}')
+        kind = 'slide deck' if suffixes == (DECK_SUFFIX,) else 'media file'
+        raise ValueError(f'Name must match exactly one {kind}: {target}')
     return matches[0]
+
+
+def open_deck(path):
+    return {'a': 'slides', 'op': 'open', 'src': '/media/' + path,
+            'title': PurePosixPath(path).stem}
+
+
+def slide_target(where):
+    where = where.strip().casefold()
+    if where in SLIDE_MOVES:
+        return SLIDE_MOVES[where]
+    if where.isdigit() and 1 <= int(where) <= 999:
+        return int(where)
+    raise ValueError(f'Unknown slide: {where or "(none)"}')
 
 
 def command(direction, base):
@@ -59,6 +81,10 @@ def command(direction, base):
         if not target:
             raise ValueError('Name a model or prop to show')
         path = find_media(target, base)
+        if PurePosixPath(path).suffix.lower() == DECK_SUFFIX:
+            if verb == 'hologram':
+                raise ValueError(f'Hologram needs a 3D model, not a slide deck: {target}')
+            return open_deck(path)
         cmd = {'a': 'hand', 'src': '/media/' + path, 'title': PurePosixPath(path).stem}
         if verb == 'hologram':
             if PurePosixPath(path).suffix.lower() not in MODEL_SUFFIXES:
@@ -67,6 +93,13 @@ def command(direction, base):
         # "show" leaves mode unset so the folder decides: holo/ renders as the
         # blue wire, fx/ renders frameless, models/ and misc/ render normally.
         return cmd
+    if verb == 'slides':
+        # "slides" opens the only deck; "slides NAME" picks one; "slides off" closes.
+        if target.casefold() in ('off', 'close', 'end', 'stop'):
+            return {'a': 'slides', 'op': 'close'}
+        return open_deck(find_media(target, base, (DECK_SUFFIX,)))
+    if verb == 'slide':
+        return {'a': 'slides', 'op': 'go', 'to': slide_target(target)}
     if verb in VERBS:
         return {'a': VERBS[verb], **({'title': target} if target else {})}
     if verb in ('reset', 'clear') and not target:

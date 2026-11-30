@@ -31,6 +31,8 @@ Endpoints:
   GET  /tree?orb=N             a notes orb's folder tree — read-only, JAILED
   GET  /note?f=N/<rel>         one note's text — read-only, JAILED
   GET  /props                  the media airlock as a browsable tree
+                               (PDFs in it are slide decks: the "slides"
+                               command presents them full screen)
   GET  /orb                    your assistant's live state (the ring reads it)
 
 Config lives in barehands.json next to this file:
@@ -124,7 +126,8 @@ _STATE = b"{}"          # latest scene state: tracker POSTs, render GETs
 _CMDS = []              # queued board commands (your AI -> tracker)
 _ALLOWED = ("add_img", "add_card", "clear", "reset", "hand", "give",
             "yank", "hover", "scroll_note", "widget", "explode", "assemble",
-            "present")
+            "present", "slides")
+_SLIDE_OPS = ("open", "go", "close")
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -190,7 +193,19 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 cmd = json.loads(body)
                 assert cmd.get("a") in _ALLOWED
-                if cmd["a"] in ("add_img", "hand", "give", "present") and cmd.get("src"):
+                if cmd["a"] == "slides":
+                    # The presentation verb: open a PDF deck from the
+                    # airlock, move between its pages, or close it.
+                    assert cmd.get("op") in _SLIDE_OPS
+                    if cmd["op"] == "open":
+                        assert str(cmd.get("src", "")).lower().endswith(".pdf")
+                    if cmd["op"] == "go":
+                        to = cmd.get("to")
+                        assert to in ("next", "prev", "first", "last") or (
+                            isinstance(to, int) and not isinstance(to, bool)
+                            and 1 <= to <= 999)
+                if cmd["a"] in ("add_img", "hand", "give", "present",
+                                "slides") and cmd.get("src"):
                     # THE AIRLOCK: only files really inside ./media/ ever
                     # stage — subfolders allowed, escapes 400. If the
                     # exact path misses, a UNIQUE basename match anywhere
@@ -202,6 +217,8 @@ class Handler(SimpleHTTPRequestHandler):
                     media = media_root()
                     target = (media / rel).resolve()
                     if media not in target.parents or not target.is_file():
+                        if cmd["a"] == "slides":
+                            raise ValueError("deck not in the media airlock")
                         name = Path(rel).name.lower()
                         hits = [p for p in media.rglob("*")
                                 if p.is_file()
@@ -265,7 +282,7 @@ class Handler(SimpleHTTPRequestHandler):
             # the media airlock as a browsable tree — live filesystem
             # read: drop a file in media/, reopen the orb, it's there
             EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".webm",
-                    ".glb", ".gltf"}
+                    ".glb", ".gltf", ".pdf"}
             mroot = media_root()
 
             def walkm(d):
