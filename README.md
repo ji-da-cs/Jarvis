@@ -31,6 +31,29 @@ Drop your own `.glb` files or self-contained `.gltf` files into
 `vendor/barehands/media/models/`. glTF files with external buffers/textures must
 keep their companion files at the paths referenced by the model.
 
+## Present slides
+
+Export your PowerPoint (or Keynote / Google Slides) deck as PDF and drop it into
+`vendor/barehands/media/slides/`. The deck shows full screen *behind* the hands,
+the ring and any 3D model, so you can demo a model live over a slide. Pages are
+rendered in the browser by [pdf.js](https://mozilla.github.io/pdf.js/), loaded
+from the CDN on first use, the same way three.js and MediaPipe are.
+
+| Action | Keyboard | Voice (hold Space) |
+| --- | --- | --- |
+| Start | **S**, or tap the PDF in the Props orb | "start the presentation", "present progress update" |
+| Next / previous | → ↓ PageDown / ← ↑ PageUp (clickers work) | "next slide", "go back", "previous slide" |
+| Jump | type a number, then Enter; Home / End | "go to slide three", "first slide", "last slide" |
+| End | **Esc** or **S** | "end the presentation" |
+
+**H** hides the webcam corner preview. To show a clean slide, say `clear`. That
+removes the ring and models but leaves the slide up. `show Demo assembly` brings
+the model back over the current slide. These phrases are matched deterministically,
+so they work without `--cloud-agent`. In agent mode Claude can also change slides
+with `<<board:slide N>>`, and the stage heartbeat reports the current deck and
+page under `slides`. From a terminal: `python3 tools/board.py slides`,
+`python3 tools/board.py "slide next"`, `python3 tools/board.py "slides off"`.
+
 ## Cloud microphone (browser → server)
 
 The browser now captures **your computer's microphone** and sends the recording
@@ -72,7 +95,7 @@ Choose either transcription method:
 
 Once a transcription method is available, exact board commands work without agent authentication through
 transcripts or typed input: `show Demo assembly`, `hologram Demo assembly`,
-`disassemble`, `assemble`, `hover`, `reset`, and `clear`. They are deterministic board
+`disassemble`, `assemble`, `hover`, `reset`, `clear`, plus the slide phrases above. They are deterministic board
 controls, not an LLM. Other phrases report that agent mode is off.
 
 `show NAME` finds any file in `media/models`, `media/fx`, `media/holo`, or

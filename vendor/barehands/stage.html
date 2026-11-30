@@ -285,7 +285,7 @@ setTimeout(function () {
 <video id="cam" autoplay playsinline muted></video>
 <div id="behind"></div>
 <div id="boot">BAREHANDS<br><span style="color:#a8d8cf;font-size:12px;letter-spacing:0.22em">by jaredrhod</span><br><span style="color:#a8d8cf;font-size:13px">loading hand tracker… allow the camera when asked</span></div>
-<div id="hint">tap the RING = orbs · tap an orb = its tree · TAP a card = open · pinch-drag = move · hold still ~1s = 3D rotate · two hands = scale · TAP an open item = close · CLAP (palms together, fingers up) = ring center-stage · CLAW: flash open, claw, aim, hold the strain 2s, SNAP = force pull · empty pinch dragged sideways = explode scrub · R respawn / C camera / D debug</div>
+<div id="hint">tap the RING = orbs · tap an orb = its tree · TAP a card = open · pinch-drag = move · hold still ~1s = 3D rotate · two hands = scale · TAP an open item = close · CLAP (palms together, fingers up) = ring center-stage · CLAW: flash open, claw, aim, hold the strain 2s, SNAP = force pull · empty pinch dragged sideways = explode scrub · S slides (arrows to move) · R respawn / C camera / D debug</div>
 <div id="debug"></div>
 <div id="toast"></div>
 
@@ -1212,6 +1212,9 @@ function applyCmds(cmds) {
       }
       items.push(it);
       if (c.open && it.def.file) openPanel(it);
+    } else if (c.a === "slides") {
+      // Jarvis: PDF slide deck as a full-screen backdrop (slides.js)
+      window.jarvisSlides?.command(c);
     } else if (c.a === "widget") {
       summonWidget(c.w || "ring");
     } else if (c.a === "scroll_note") {
@@ -1517,6 +1520,12 @@ function browserTap(b, cur) {
         openPanel({ def: { file: row.f, title: row.t } });
         killItem(b);   // v3.3 (his broadened rule): selecting ANYTHING
                        // closes the whole pane — only dir taps keep it
+      } else if (row.k === "prop" && /\.pdf$/i.test(row.f)) {
+        // a PDF prop is a slide deck: present it instead of staging a card
+        window.jarvisSlides?.command({ a: "slides", op: "open",
+          src: "/media/" + row.f.split("/").map(encodeURIComponent).join("/"),
+          title: row.t.replace(/\.pdf$/i, "") });
+        killItem(b);
       } else if (row.k === "prop") {
         const src = "/media/" + row.f;
         const it = isModelSrc(src) ? makeModel(src, row.t)
@@ -2902,6 +2911,7 @@ function pushState(now) {
   if (now - lastPush < 22) return;
   lastPush = now;
   const st = {
+    slides: window.jarvisSlides?.state() || undefined,
     cursors: Object.keys(cursors).sort().map(k => {
       const c = cursors[k];
       return { x: +(c.x / innerWidth).toFixed(4), y: +(c.y / innerHeight).toFixed(4),
@@ -3158,6 +3168,7 @@ if (ROLE === "render") {
   });
 }
 </script>
+<script src="/slides.js" defer></script>
 <script src="/voice-client.js" defer></script>
 </body>
 </html>
