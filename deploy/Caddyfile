@@ -10,9 +10,6 @@ http://:{$PORT} {
 	}
 
 	handle {
-		basic_auth {
-			demo {$JARVIS_PASSWORD_HASH}
-		}
 		redir / /stage.html
 		reverse_proxy 127.0.0.1:8794 {
 			header_up -Authorization
