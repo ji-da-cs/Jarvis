@@ -115,6 +115,32 @@ class CloudVoiceTests(unittest.TestCase):
             urlopen(req, timeout=5)
         self.assertEqual(caught.exception.code, 413)
 
+    def test_agent_uses_pinned_model_and_status_reports_models(self):
+        captured = {}
+
+        class AssistantMessage:
+            content = [type('TextBlock', (), {'text': '<<board:assemble>>Done.'})()]
+
+        async def query(prompt, options):
+            captured['prompt'] = json.loads(prompt)
+            yield AssistantMessage()
+
+        sdk = SimpleNamespace(query=query, PermissionResultDeny=object,
+                              ClaudeAgentOptions=lambda **kw: captured.update(options=kw))
+        voice = CloudVoice(stage, 0, agent=True, agent_model='claude-test-model-1')
+        voice.base = self.base
+        with patch.dict(sys.modules, {'claude_agent_sdk': sdk}):
+            result = voice.turn(text='Put the model back together')
+        self.assertEqual(captured['options']['model'], 'claude-test-model-1')
+        self.assertEqual(captured['options']['tools'], [])
+        self.assertEqual(captured['prompt']['request'], 'Put the model back together')
+        self.assertEqual((result['reply'], result['commands_queued']), ('Done.', 1))
+        self.assertEqual(stage._CMDS, [{'a': 'assemble'}])
+        with urlopen(self.base + '/voice/status', timeout=5) as response:
+            status = json.load(response)
+        # Agent mode is off on the shared server, so no Claude model is advertised.
+        self.assertEqual((status['stt_model'], status['agent_model']), ('base.en', None))
+
     def test_bad_agent_actions_do_not_partially_execute(self):
         with patch.object(self.voice, 'answer', return_value='<<board:disassemble>><<board:show missing>>Here.'):
             code, _ = self.post('/voice/text', b'{"text":"request"}')

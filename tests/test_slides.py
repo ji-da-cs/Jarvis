@@ -41,6 +41,12 @@ class SpokenSlideTests(unittest.TestCase):
             'Present progress update': 'board:slides progress update',
             'End the presentation': 'board:slides off',
             'Close slides': 'board:slides off',
+            'Go to the second slide.': 'board:slide 2',
+            'Can you go to slide two?': 'board:slide 2',
+            "Let's go to slide four": 'board:slide 4',
+            'Goto slide two': 'board:slide 2',
+            'Go to slide twenty-two.': 'board:slide 22',
+            'Turn to page forty': 'board:slide 40',
         }
         for phrase, direction in cases.items():
             with self.subTest(phrase=phrase):
@@ -48,7 +54,8 @@ class SpokenSlideTests(unittest.TestCase):
 
     def test_other_phrases_pass_through(self):
         for phrase in ('show Demo assembly', 'disassemble', 'what is on slide three of the deck',
-                       'go to slide banana', 'next week we ship'):
+                       'go to slide banana', 'next week we ship', 'slide 1000',
+                       'go to slide twenty banana'):
             with self.subTest(phrase=phrase):
                 self.assertIsNone(spoken_slide(phrase))
 
@@ -125,6 +132,23 @@ class SlideDeckTests(unittest.TestCase):
             {'a': 'slides', 'op': 'go', 'to': 'next'},
             {'a': 'slides', 'op': 'go', 'to': 5},
             {'a': 'slides', 'op': 'close'}])
+
+    def test_slide_phrases_without_a_deck_explain_where_to_put_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'models').mkdir()
+            with patch.object(stage, 'media_root', return_value=Path(folder).resolve()):
+                for text in ('Go to slide two.', 'Next slide', 'Start the presentation'):
+                    req = Request(self.base + '/voice/text', data=json.dumps({'text': text}).encode(),
+                                  headers={'Content-Type': 'application/json'})
+                    with self.assertRaises(HTTPError) as caught:
+                        urlopen(req, timeout=5)
+                    with caught.exception as error:
+                        self.assertEqual(error.code, 404, text)
+                        self.assertIn('media/slides', json.load(error)['error'])
+                # Ending a presentation stays harmless with no deck.
+                status, result = self.post('/voice/text', {'text': 'End the presentation'})
+                self.assertEqual((status, result['commands_queued']), (200, 1))
+        self.assertEqual(stage._CMDS, [{'a': 'slides', 'op': 'close'}])
 
     def test_server_validates_slide_commands(self):
         good = [{'a': 'slides', 'op': 'go', 'to': 'prev'},

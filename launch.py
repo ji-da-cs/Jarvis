@@ -5,6 +5,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,9 +13,13 @@ import sys
 import threading
 from http.server import ThreadingHTTPServer
 
+from cloud_voice import DEFAULT_AGENT_MODEL, DEFAULT_STT_MODEL
+
 ROOT = Path(__file__).resolve().parent
 BARE = ROOT / 'vendor' / 'barehands'
 BACK = ROOT / 'vendor' / 'backtalk'
+# Native Backtalk ships older model ids; voice.json still overrides these.
+NATIVE_DEEP_MODEL = 'claude-opus-5-5'
 
 BOARD_DISCIPLINE = '''You share a live 3D stage controlled by the user's hands.
 For requested board actions, put one of these silent tags BEFORE a spoken
@@ -55,6 +60,8 @@ def prepare_config(port):
     cfg['discipline_append'] = (cfg.get('discipline_append', '') + '\n' +
                                 BOARD_DISCIPLINE).replace('at board_url',
                                 f'at http://127.0.0.1:{port}')
+    cfg.setdefault('model', DEFAULT_AGENT_MODEL)
+    cfg.setdefault('deep_model', NATIVE_DEEP_MODEL)
     cfg.setdefault('permission_mode', 'ask')
     cfg.setdefault('greeting', 'Motion and voice online. Hold {ptt_key} to talk.')
     path = runtime / 'backtalk.json'
@@ -112,10 +119,18 @@ def parse_args(argv=None):
     parser.add_argument('--port', type=int, default=8794)
     parser.add_argument('--host', default='127.0.0.1', help='Use 0.0.0.0 behind an authenticated HTTPS proxy')
     parser.add_argument('--cloud-agent', action='store_true', help='Enable Claude conversation for browser voice')
-    parser.add_argument('--stt-model', default='tiny.en', help='Whisper model name or local model directory')
+    parser.add_argument('--stt-model', default=DEFAULT_STT_MODEL,
+                        help='Whisper model name (tiny.en, base.en, small.en, medium.en) or local model directory')
+    parser.add_argument('--claude-model', default=DEFAULT_AGENT_MODEL,
+                        help='Full Claude model id for --cloud-agent replies (not an alias like "sonnet")')
+    parser.add_argument('--log-voice', action='store_true',
+                        help='Print each transcript and its board commands to this terminal')
     args = parser.parse_args(argv)
     if args.cloud_agent and (args.voice or args.motion_only):
         parser.error('--cloud-agent requires browser microphone mode')
+    if not re.fullmatch(r'claude-[a-z0-9.-]+', args.claude_model) or \
+            args.claude_model.count('-') < 2:
+        parser.error('--claude-model needs a full model id such as claude-sonnet-5-5')
     args.cloud_voice = not args.voice and not args.motion_only
     return args
 
@@ -143,7 +158,8 @@ def main():
     if args.cloud_voice:
         sys.path.insert(0, str(BACK))
         from cloud_voice import CloudVoice, handler_for
-        cloud = CloudVoice(stage, args.port, model=args.stt_model, agent=args.cloud_agent)
+        cloud = CloudVoice(stage, args.port, model=args.stt_model, agent=args.cloud_agent,
+                           agent_model=args.claude_model, log=args.log_voice)
         handler = handler_for(stage, cloud)
     try:
         server = StageServer((args.host, args.port), handler)
@@ -159,6 +175,8 @@ def main():
     print('Open in Chrome and allow the camera. Ctrl-C stops this launcher.', flush=True)
     if args.cloud_voice:
         print('Microphone controls ready: hold Space on the same page to talk (V shows the panel). HTTPS is required for remote access.', flush=True)
+        print(f'Speech model: {args.stt_model}' + (f' · Claude model: {args.claude_model}'
+              if args.cloud_agent else ''), flush=True)
     voice = None
     try:
         if args.voice:

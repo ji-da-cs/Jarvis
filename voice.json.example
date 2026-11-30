@@ -4,5 +4,7 @@
   "mic_mode": "ptt",
   "voice": "bm_lewis",
   "stt_model": "small.en",
+  "model": "claude-sonnet-5-5",
+  "deep_model": "claude-opus-5-5",
   "permission_mode": "ask"
 }

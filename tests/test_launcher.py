@@ -8,10 +8,40 @@ import re
 import subprocess
 import sys
 import threading
+import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import launch
+
+
+class ModelSelectionTests(unittest.TestCase):
+    def test_defaults_pin_speech_and_claude_models(self):
+        args = launch.parse_args([])
+        self.assertEqual((args.stt_model, args.claude_model), ('base.en', 'claude-sonnet-5-5'))
+        args = launch.parse_args(['--cloud-agent', '--claude-model', 'claude-opus-5-5',
+                                  '--stt-model', 'small.en'])
+        self.assertEqual((args.stt_model, args.claude_model), ('small.en', 'claude-opus-5-5'))
+
+    def test_claude_model_aliases_are_rejected(self):
+        for alias in ('sonnet', 'claude-sonnet', 'Claude Sonnet'):
+            with self.assertRaises(SystemExit), patch('sys.stderr'):
+                launch.parse_args(['--claude-model', alias])
+
+    def test_native_config_defaults_models_but_voice_json_wins(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch.object(launch, 'ROOT', root):
+                cfg = json.loads(launch.prepare_config(8794).read_text())
+                self.assertEqual((cfg['model'], cfg['deep_model']),
+                                 ('claude-sonnet-5-5', 'claude-opus-5-5'))
+                (root / 'voice.json').write_text('{"model": "claude-haiku-5-5"}')
+                cfg = json.loads(launch.prepare_config(8794).read_text())
+                self.assertEqual((cfg['model'], cfg['deep_model']),
+                                 ('claude-haiku-5-5', 'claude-opus-5-5'))
 
 
 class LauncherTests(unittest.TestCase):

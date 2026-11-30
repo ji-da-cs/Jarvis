@@ -15,6 +15,12 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parent
 MAX_AUDIO = 8 * 1024 * 1024
 MAX_SECONDS = 30
+# base.en hears short commands ("slide two") far better than tiny.en and still
+# runs comfortably on a cloud CPU. Override with --stt-model.
+DEFAULT_STT_MODEL = 'base.en'
+# Full model id on purpose: an alias like "sonnet" can resolve to an older
+# model through the SDK's bundled CLI. The fast tier keeps spoken replies quick.
+DEFAULT_AGENT_MODEL = 'claude-sonnet-5-5'
 TAGS = re.compile(r'<<([^<>]{1,80})>>')
 NUMBERS = {w: i for i, w in enumerate(
     'zero one two three four five six seven eight nine ten eleven twelve thirteen '
@@ -24,6 +30,22 @@ NUMBERS.update({'first': 1, 'second': 2, 'third': 3, 'fourth': 4, 'fifth': 5,
                 # Whisper often hears "slide two/four" as "slide to/for".
                 'to': 2, 'too': 2, 'for': 4})
 DECK_WORDS = r'(?:presentation|slides?|slideshow|slide show|deck)'
+TENS = {'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60,
+        'seventy': 70, 'eighty': 80, 'ninety': 90}
+ORDINALS = r'first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'
+NO_DECK = ('No slide deck yet. Export your deck as PDF into '
+           'vendor/barehands/media/slides/, then say "start the presentation".')
+
+
+def spoken_number(words):
+    """'2', 'two', 'to', 'twenty two', 'forty' -> int, else None."""
+    parts = words.split()
+    if len(parts) == 1:
+        word = parts[0]
+        return int(word) if word.isdigit() else NUMBERS.get(word, TENS.get(word))
+    if len(parts) == 2 and parts[0] in TENS and 1 <= NUMBERS.get(parts[1], 0) <= 9:
+        return TENS[parts[0]] + NUMBERS[parts[1]]
+    return None
 
 
 def spoken_slide(phrase):
@@ -35,6 +57,9 @@ def spoken_slide(phrase):
     words = re.sub(r"[^\w\s']", ' ', phrase.casefold())
     words = re.sub(r'^(?:(?:hey|ok|okay)\s+)?jarvis\s+', '', ' '.join(words.split()))
     words = re.sub(r'\s+(?:please|now)$', '', words).strip()
+    # Polite openers: "can you go to slide two", "please next slide", "let's ..."
+    words = re.sub(r"^(?:(?:can|could|would|will) you |please |let'?s )+", '', words)
+    words = re.sub(r'^goto ', 'go to ', words)
     if re.fullmatch(rf'(?:end|stop|close|exit|quit|hide)(?: the)? {DECK_WORDS}', words):
         return 'board:slides off'
     match = re.fullmatch(
@@ -51,11 +76,11 @@ def spoken_slide(phrase):
         return 'board:slide first'
     if re.fullmatch(r'(?:go to |show )?(?:the )?(?:last|final) slide', words):
         return 'board:slide last'
-    match = re.fullmatch(r'(?:(?:go|jump|skip) to |show )?(?:the )?(?:slide|page)(?: number)? (\w+)', words)
+    match = re.fullmatch(r'(?:(?:go|jump|skip|move|turn) to |show )?(?:the )?(?:slide|page)(?: number)? (\w+(?: \w+)?)'
+                         rf'|(?:(?:go|jump|skip|move|turn) to |show )?(?:the )?({ORDINALS}) (?:slide|page)', words)
     if match:
-        word = match.group(1)
-        number = int(word) if word.isdigit() else NUMBERS.get(word)
-        if number:
+        number = spoken_number(match.group(1) or match.group(2))
+        if number and number <= 999:
             return f'board:slide {number}'
     return None
 
@@ -67,16 +92,30 @@ class VoiceError(Exception):
 
 
 class CloudVoice:
-    def __init__(self, stage, port, model='tiny.en', agent=False):
+    def __init__(self, stage, port, model=DEFAULT_STT_MODEL, agent=False,
+                 agent_model=DEFAULT_AGENT_MODEL, log=False):
         self.stage = stage
+        # Print each transcript and its outcome to the launcher terminal
+        # (never to a file) so a misheard phrase can be diagnosed.
+        self.log = log
         self.base = f'http://127.0.0.1:{port}'
         self.model_name = model
         self.agent = agent
+        self.agent_model = agent_model
         self.model = None
         self.lock = threading.Lock()
 
     def state(self, value):
         (self.stage.HERE / 'state' / 'state').write_text(value)
+
+    def trace(self, heard, outcome):
+        if self.log:
+            print(f'[voice] heard {heard!r} -> {outcome}', flush=True)
+
+    def has_deck(self):
+        from backtalk.board import DECK_SUFFIX, media_paths, request
+        return any(p.lower().endswith(DECK_SUFFIX)
+                   for p in media_paths(request(self.base, '/props')))
 
     def transcribe(self, audio):
         try:
@@ -115,7 +154,8 @@ class CloudVoice:
         context = {'models': request(self.base, '/props'),
                    'scene': request(self.base, '/state')}
         options = ClaudeAgentOptions(
-            cwd=str(ROOT), tools=[], allowed_tools=[], setting_sources=[],
+            cwd=str(ROOT), model=self.agent_model, tools=[], allowed_tools=[],
+            setting_sources=[],
             can_use_tool=deny_tool, max_turns=1,
             system_prompt=(
                 'You are a concise spoken assistant for a 3D stage. You have no tools. '
@@ -152,6 +192,8 @@ class CloudVoice:
         # Exact board commands remain useful without an agent account.
         phrase = text.strip().rstrip('.!?').strip()
         slide = spoken_slide(phrase)
+        if slide and slide != 'board:slides off' and not self.has_deck():
+            raise VoiceError(NO_DECK, 404)
         if slide:
             # Short confirmations: a presenter does not want a sentence per slide.
             reply = ('Presentation ended.' if slide == 'board:slides off' else
@@ -185,11 +227,14 @@ class CloudVoice:
                     commands.append(cmd)
             # Validate every direction before enqueuing any of them.
             self.stage._CMDS.extend(commands)
+            self.trace(text, json.dumps(commands) if commands else 'no board command')
             return {'transcript': text.strip(), 'reply': TAGS.sub('', reply).strip(),
                     'commands_queued': len(commands)}
-        except VoiceError:
+        except VoiceError as error:
+            self.trace(text, f'error: {error}')
             raise
         except (ValueError, AssertionError) as error:
+            self.trace(text, f'error: {error}')
             raise VoiceError(str(error)) from error
         except TimeoutError as error:
             raise VoiceError('The agent took too long. Please try again.', 504) from error
@@ -206,6 +251,8 @@ def handler_for(stage, voice):
             path = self.path.split('?', 1)[0]
             if path == '/voice/status':
                 self._json({'enabled': True, 'agent': voice.agent,
+                            'agent_model': voice.agent_model if voice.agent else None,
+                            'stt_model': voice.model_name,
                             'max_seconds': MAX_SECONDS})
             elif path == '/voice-client.js':
                 body = (ROOT / 'web' / 'voice-client.js').read_bytes()

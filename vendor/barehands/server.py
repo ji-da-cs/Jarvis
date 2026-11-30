@@ -155,7 +155,8 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         # no-store on the page itself so a plain reload always serves
         # current code (Chrome happily caches through reloads otherwise)
-        if self.path.split("?")[0].endswith("stage.html"):
+        # Jarvis: the stage's scripts too, or a reload keeps stale slides.js
+        if self.path.split("?")[0].endswith(("stage.html", ".js")):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 

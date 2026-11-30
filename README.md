@@ -46,6 +46,12 @@ from the CDN on first use, the same way three.js and MediaPipe are.
 | Jump | type a number, then Enter; Home / End | "go to slide three", "first slide", "last slide" |
 | End | **Esc** or **S** | "end the presentation" |
 
+Slide phrases such as "go to slide two" or "can you go to the second slide"
+open the deck by themselves if no presentation is showing (the last deck used,
+otherwise the first PDF in `media/slides`). With no PDF there, the reply says
+where to put one. Keep only **one** stage tab open: every open tab polls the
+same command queue, so a second tab can take a slide command meant for the first.
+
 **H** hides the webcam corner preview. To show a clean slide, say `clear`. That
 removes the ring and models but leaves the slide up. `show Demo assembly` brings
 the model back over the current slide. These phrases are matched deterministically,
@@ -82,9 +88,10 @@ shared by everyone accessing this single-user server, so use one private session
 Choose either transcription method:
 
 - **Whisper on server** (default): records with MediaRecorder, uploads the audio
-  after Stop, and transcribes on the cloud CPU. `tiny.en` downloads on first use
+  after Stop, and transcribes on the cloud CPU. `base.en` downloads on first use
   into ignored `.runtime/models/`; you can select another model name or an
-  existing model directory with `--stt-model`. Requires access to
+  existing model directory with `--stt-model` (`tiny.en` is faster but mishears
+  short commands; `small.en` is more accurate if the CPU keeps up). Requires access to
   `huggingface.co` and its model-storage hosts under `*.huggingface.co` and
   `*.hf.co`. The current cloud network blocked that download; the allowlist
   additions have been saved in environment settings for review and publication.
@@ -114,7 +121,10 @@ python3 launch.py --cloud-agent --host 0.0.0.0
 The Claude Agent SDK uses its supported server-side authentication (e.g. Claude
 Code login or an environment-provided Anthropic credential). Never put secrets
 in source files, browser JavaScript, URLs, or chat. Access to `api.anthropic.com`
-is needed. The SDK authentication check did not succeed in this cloud instance;
+is needed. Replies use `claude-sonnet-5-5`, the fast tier, so spoken answers stay
+quick; pick another with a full model id, e.g. `--claude-model claude-opus-5-5`.
+Aliases such as `sonnet` are rejected because they can resolve to an older
+model. The SDK authentication check did not succeed in this cloud instance;
 conversation has not been validated here. Cloud agent requests include the
 current model catalog and scene; each turn is independent and has **no shell or
 filesystem tools**. Only validated board tags can enqueue visual actions. In
@@ -169,7 +179,9 @@ page sends its heartbeat; a queued command is not proof it rendered.
 
 The launcher generates `.runtime/backtalk.json`, wiring the agent's working
 folder, board URL, shared state, and board vocabulary. `voice.json` is an optional
-user overlay, never overwritten. Push-to-talk and Backtalk's existing permission
+user overlay, never overwritten. Unless `voice.json` sets `model` or
+`deep_model`, the agent uses `claude-sonnet-5-5`, and "switch to the deep model"
+uses `claude-opus-5-5`. Push-to-talk and Backtalk's existing permission
 prompts remain the defaults. The stage bridge only accepts show, hologram,
 disassemble, assemble, hover, reset and clear; it cannot execute shell commands.
 The Claude agent retains Backtalk's normal tools and permission checks.
