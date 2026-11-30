@@ -1,0 +1,11 @@
+.git
+.idea
+.venv
+.runtime
+**/.venv
+**/__pycache__
+**/.env*
+**/backtalk.json
+**/barehands.json
+vendor/barehands/state/*
+!vendor/barehands/state/README.md

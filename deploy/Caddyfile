@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https off
+}
+
+http://:{$PORT} {
+	handle /healthz {
+		rewrite * /voice/status
+		reverse_proxy 127.0.0.1:8794
+	}
+
+	handle {
+		basic_auth {
+			demo {$JARVIS_PASSWORD_HASH}
+		}
+		redir / /stage.html
+		reverse_proxy 127.0.0.1:8794 {
+			header_up -Authorization
+		}
+	}
+}

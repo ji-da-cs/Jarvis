@@ -48,6 +48,19 @@ access only over HTTPS or localhost. This server has no built-in login; binding
 to all interfaces does not add authentication. Use the proxy's secure address.
 Do not expose this development server directly to the public Internet.
 
+### Protected demo on Render
+
+Create a Docker Web Service from the repository directory containing the
+Dockerfile. The image includes the `tiny.en` model, and Render supplies HTTPS.
+Set the health check path to `/healthz` and run one instance.
+
+Set `JARVIS_PASSWORD_HASH` in the service's environment to the bcrypt hash of
+the demo password. To generate it interactively with Docker, run
+`docker run --rm -it caddy:2-alpine caddy hash-password`. Open the service's
+HTTPS URL and sign in as `demo` with the original password. Leave the hash and
+password out of the repository. The service requires the hash to start and
+protects the stage and API behind the same login.
+
 Hold **Space** to record and release to send; while the panel is hidden, a small
 status pill shows what was heard and the reply. Press **V** to open the **Cloud
 voice** panel, which has Start microphone / Stop and send, a transcript, typed
