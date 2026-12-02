@@ -74,6 +74,17 @@
   #voice-panel label{display:flex;align-items:center;gap:8px;margin-top:10px}
   #voice-panel .row{display:flex;gap:6px;margin-top:10px}
   #voice-panel p{margin:8px 0 0;color:#9cc9c4;font-size:12.5px}
+  #jv .jv-hint{display:none;font-size:12.5px;letter-spacing:.2px;color:var(--muted);text-align:center;
+      text-shadow:0 1px 8px rgba(0,0,0,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+  #jv .jv-hint kbd{font-size:10.5px}
+  #jv.jv-ringed{width:min(460px,calc(100vw - 32px));bottom:auto;gap:7px}
+  #jv.jv-ringed .jv-card:not(.jv-show){display:none}
+  #jv.jv-ringed .jv-card.jv-show{animation:jv-rise .22s ease-out}
+  @keyframes jv-rise{from{opacity:0;transform:translateY(-6px)}}
+  #jv.jv-ringed .jv-bar{display:none}
+  #jv.jv-ringed .jv-hint{display:block;order:-2}
+  #jv.jv-ringed .jv-card{order:-1}
+  #jv.jv-ringed[data-state=listening] .jv-hint{color:#ffd5dc}
   @media (prefers-reduced-motion:reduce){#jv *{animation:none!important;transition:none!important}}`;
   document.head.append(style);
 
@@ -82,12 +93,14 @@
   const hud = document.createElement('div');
   hud.id = 'jv';
   hud.innerHTML = `
+    <div class="jv-hint" aria-hidden="true"></div>
     <div class="jv-card" role="status" aria-live="polite"><span class="jv-icon"></span><span class="jv-title"></span><span class="jv-reply"></span><span class="jv-heard"></span></div>
     <div class="jv-chips" aria-label="Suggestions"></div>
     <div class="jv-bar" role="button" tabindex="-1" aria-label="Voice: press Space or click to start or stop listening" title="Space or click: start or stop listening">
       <span class="jv-mic">${MIC}</span><span class="jv-label"></span><canvas width="240" height="52"></canvas><span class="jv-time"></span>
     </div>`;
   document.body.append(hud);
+  const hint = hud.querySelector('.jv-hint');
   const bar = hud.querySelector('.jv-bar'), micIcon = hud.querySelector('.jv-mic'), label = hud.querySelector('.jv-label');
   const wave = hud.querySelector('canvas'), clock = hud.querySelector('.jv-time'), chipsBox = hud.querySelector('.jv-chips');
   const card = hud.querySelector('.jv-card'), cardIcon = card.querySelector('.jv-icon'), cardTitle = card.querySelector('.jv-title');
@@ -126,6 +139,10 @@
     hud.dataset.state = state;
     micIcon.innerHTML = state === 'working' ? SPIN : MIC;
     label.innerHTML = text;
+    // Under the ring, its status word already says LISTENING; the hint says what to do.
+    hint.innerHTML = state === 'armed' && text === armedLabel()
+      ? (settings.agent ? 'Say a command, or “Jarvis, …” to ask' : 'Say a command') + ' · <kbd>Space</kbd> stops'
+      : text;
     record.textContent = listening() || starting ? 'Stop listening' : 'Start listening';
   };
   const armedLabel = () => settings.agent ? 'Listening · say a command or “Jarvis, …”' : 'Listening · say a command';
@@ -153,8 +170,9 @@
   function suggestions() {
     const deck = slides();
     if (deck) return ['next slide', 'previous slide', deck.pages >= 3 && deck.page !== 3 ? 'go to slide 3' : 'first slide', 'end the presentation'];
-    if (lastModel) return ['make it bigger', 'rotate left', 'spin it', 'explode it halfway', 'remove it'];
-    return ['show Demo assembly', 'start the presentation', ...(settings.agent ? ['Jarvis, what can you do?'] : ['disassemble'])];
+    if (lastModel) return ['make it bigger', 'rotate left', 'explode it halfway', 'remove it'];
+    const start = ['show fireball', 'start the presentation', settings.agent ? 'Jarvis, what can you do?' : 'show Demo assembly'];
+    return window.jarvisRing?.el?.() ? start : ['reset', ...start];  // reset brings the ring back
   }
   function showChips(list = suggestions(), pick = false, ms = 9000) {
     chipsBox.replaceChildren(...list.map(text => {
@@ -324,6 +342,7 @@
     let sum = 0; for (const v of block) sum += v * v;
     const rms = Math.sqrt(sum / block.length);
     e.peak = Math.max(e.peak, rms);
+    e.level = rms;
     e.levels.push(Math.min(1, rms * 6)); e.levels.shift();
     // Do not hear our own spoken reply.
     const talking = speak.checked && window.speechSynthesis?.speaking;
@@ -464,6 +483,33 @@
     sendText(input.value, 'typed'); input.value = ''; input.blur();
   });
   window.addEventListener('pagehide', stopListening);
+
+  // ---------- the ring ----------
+  // While the Jarvis ring is on the stage, listening lives inside it: the
+  // ring's status word and band show the state, and the hint, result card and
+  // suggestions sit just under it. With no ring (after "clear"), the voice
+  // bar at the bottom takes over.
+  const RING_WORDS = {armed: ['listening', 'LISTENING'], listening: ['listening', 'HEARING'], working: ['thinking', 'THINKING']};
+  function frame() {
+    const ring = window.jarvisRing, el = ring?.el?.();
+    const [rs, word] = RING_WORDS[hud.dataset.state] || [];
+    const level = engine ? engine.level || 0 : recognition ? 0.04 + 0.03 * Math.sin(performance.now() / 200) : 0;
+    ring?.set(rs || null, level, word || null);
+    if (el) {
+      const r = el.getBoundingClientRect(), half = Math.min(210, innerWidth / 2 - 16);
+      // The ring's canvas carries a glow margin; the visible band ends ~12% in.
+      const below = r.bottom + 2;
+      const h = hud.offsetHeight;
+      hud.classList.add('jv-ringed');
+      hud.style.left = Math.max(half + 16, Math.min(innerWidth - half - 16, r.left + r.width / 2)) + 'px';
+      // Keep clear of the stage's gesture help line along the bottom edge.
+      hud.style.top = (below + h < innerHeight - 64 ? below : Math.max(8, r.top - h - 6)) + 'px';
+    } else if (hud.classList.contains('jv-ringed')) {
+      hud.classList.remove('jv-ringed'); hud.style.left = ''; hud.style.top = '';
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
 
   rest();
   showChips(suggestions(), false, 10000);

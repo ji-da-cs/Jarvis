@@ -4,6 +4,7 @@
 Only board: tags opt in. No shell, file writes, or arbitrary URLs are exposed.
 Failures are reported to stderr without interrupting speech playback.
 """
+import difflib
 import json
 import re
 import sys
@@ -41,15 +42,20 @@ POSES = {'scale': ('up', 'down', 'reset'),
 
 
 def on_stage(name, base):
-    """A named gesture target must be on the stage now; the stage would
-    otherwise fall back to the last item touched ("delete all my files")."""
-    def norm(text):
-        return ' '.join(re.split(r'[\s_-]+', str(text or '').casefold())).strip()
+    """The title of the stage item called name. A named gesture target must be
+    on the stage now; the stage would otherwise fall back to the last item
+    touched ("delete all my files")."""
     scene = request(base, '/state') or {}
-    items = [i for i in scene.get('items', []) if isinstance(i, dict) and i.get('w') != 'ring']
-    key = norm(name)
-    if not any(key in norm(i.get('title')) or key in norm(i.get('file')) for i in items):
-        raise ValueError(f'Nothing called "{name}" is on the stage.')
+    items = [i for i in scene.get('items', []) if isinstance(i, dict) and i.get('w') != 'ring' and i.get('title')]
+    key = _squash(name)
+    for item in items:
+        if key and (key in _squash(item.get('title')) or key in _squash(item.get('file'))):
+            return item['title']
+    scores = sorted(((difflib.SequenceMatcher(None, key, _squash(i['title'])).ratio(), i['title']) for i in items),
+                    reverse=True)
+    if scores and scores[0][0] >= 0.6 and (len(scores) == 1 or scores[1][0] < scores[0][0] - 0.12):
+        return scores[0][1]
+    raise ValueError(f'Nothing called "{name}" is on the stage.')
 
 
 def pose(verb, target, base):
@@ -71,7 +77,7 @@ def pose(verb, target, base):
     if len(name) > 80:
         raise ValueError('Name is too long')
     if name:
-        on_stage(name, base)
+        name = on_stage(name, base)
     return {'a': 'pose', 'op': op, 'dir': extra.pop('dir', None), **extra, **({'title': name} if name else {})}
 
 
@@ -87,6 +93,38 @@ class Ambiguous(ValueError):
     def __init__(self, message, names):
         super().__init__(message)
         self.names = names
+
+
+def _squash(text):
+    return re.sub(r'[\s_-]+', '', str(text or '').casefold())
+
+
+def closest(name, paths, cutoff=0.6, margin=0.12):
+    """The path whose file stem sounds most like name, if it clearly wins."""
+    key = _squash(name)
+    # Ties on the same name go to the 3D model, as with exact names.
+    scored = sorted(((difflib.SequenceMatcher(None, key, _squash(PurePosixPath(p).stem)).ratio(),
+                      PurePosixPath(p).suffix.lower() in MODEL_SUFFIXES, p) for p in paths), reverse=True)
+    scored = [(score, p) for score, _, p in scored]
+    if not key or not scored or scored[0][0] < cutoff:
+        return None
+    if len(scored) > 1 and scored[1][0] > scored[0][0] - margin and \
+            _squash(PurePosixPath(scored[1][1]).stem) != _squash(PurePosixPath(scored[0][1]).stem):
+        return None
+    return scored[0][1]
+
+
+def guess_media(text, base, cutoff=0.75):
+    """A media path that text plainly names (a bare "fireball", or "sure
+    fireball" for a misheard "show"), else None. Stricter than find_media."""
+    paths = [p for p in media_paths(request(base, '/props'))
+             if PurePosixPath(p).suffix.lower() != DECK_SUFFIX]
+    key = _squash(text)
+    same = [p for p in paths if key in (_squash(PurePosixPath(p).stem), _squash(str(PurePosixPath(p).with_suffix(''))))]
+    models = [p for p in same if PurePosixPath(p).suffix.lower() in MODEL_SUFFIXES]
+    if len(models) == 1 or len(same) == 1:
+        return (models or same)[0]
+    return None if same else closest(text, paths, cutoff)
 
 
 def find_media(target, base, suffixes=None):
@@ -106,6 +144,11 @@ def find_media(target, base, suffixes=None):
     if len(exact) > 1 and len(models) == 1:
         exact = models
     matches = exact or [p for p in paths if key in norm(p)]
+    if not matches:
+        # Jarvis: speech-to-text slips ("firebar", "fire mall"): take a clearly
+        # closest name, never a coin toss between two.
+        close = closest(target, paths)
+        matches = [close] if close else []
     if len(matches) != 1:
         kind = 'slide deck' if suffixes == (DECK_SUFFIX,) else 'media file'
         if not matches:

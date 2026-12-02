@@ -120,6 +120,15 @@ crown = []
 for k, (x, z, h) in enumerate([(0, 0, 0.42), (0.12, 0.05, 0.3), (-0.1, -0.08, 0.32)]):   # rising tips
     nodes.append({'name': f'Crown {k + 1}', 'mesh': m_tip, 'translation': [x, 0.3, z], 'scale': [0.13, h, 0.13]})
     crown.append(len(nodes) - 1)
+tail = []
+for k, (y, z, length) in enumerate([(0.0, 0.0, 0.62), (0.12, 0.08, 0.48), (-0.1, -0.06, 0.5),
+                                    (0.05, -0.14, 0.4), (-0.04, 0.15, 0.42)]):   # a comet tail streaming to -X,
+    # so the fireball has a front and a back and every turn is visible
+    point_back = qmul(quat([0, 0, 1], math.radians(90)), quat([0, 1, 0], math.radians(15 * k)))
+    nodes.append({'name': f'Tail {k + 1}', 'mesh': m_flame if k % 2 == 0 else m_tip,
+                  'translation': [-0.28 - 0.4 * length, y, z], 'rotation': point_back,
+                  'scale': [0.15 - 0.015 * k, length, 0.15 - 0.015 * k]})
+    tail.append(len(nodes) - 1)
 ember_ids = []
 for k in range(10):                      # embers drifting in a tilted orbit
     th = k / 10 * 2 * math.pi
@@ -128,7 +137,7 @@ for k in range(10):                      # embers drifting in a tilted orbit
                   'translation': [rr * math.cos(th), 0.25 * math.sin(3 * th), rr * math.sin(th)],
                   'scale': [0.035 + 0.01 * (k % 2)] * 3})
     ember_ids.append(len(nodes) - 1)
-nodes.append({'name': 'Flames', 'children': flame_ids + crown})
+nodes.append({'name': 'Flames', 'children': flame_ids + crown + tail})
 flames_group = len(nodes) - 1
 nodes.append({'name': 'Embers', 'children': ember_ids, 'rotation': quat([1, 0, 0], math.radians(12))})
 embers_group = len(nodes) - 1
@@ -140,24 +149,21 @@ keys = [0, 1, 2, 3, 4]
 period = 4.0
 times = add([period * k / 4 for k in keys], 'f', 5, 'SCALAR', minmax=([0.0], [period]))
 pulse_t = add([0, 0.5, 1.0, 1.5, 2.0], 'f', 5, 'SCALAR', minmax=([0.0], [2.0]))
-swirl = [c for k in keys for c in quat([0, 1, 0], 2 * math.pi * k / 4)]
 orbit = [c for k in keys for c in qmul(quat([1, 0, 0], math.radians(12)), quat([0, 1, 0], -2 * math.pi * k / 4))]
 pulse = [c for s in [0.3, 0.34, 0.3, 0.33, 0.3] for c in [s] * 3]
 glow = [c for s in [0.5, 0.56, 0.5, 0.54, 0.5] for c in [s] * 3]
-a_swirl = add(swirl, 'f', 5, 'VEC4')
 a_orbit = add(orbit, 'f', 5, 'VEC4')
 a_pulse = add(pulse, 'f', 5, 'VEC3')
 a_glow = add(glow, 'f', 5, 'VEC3')
+# No constant swirl: a turn should read as the presenter's command, not idle motion.
 animation = {'name': 'Burn', 'samplers': [
-    {'input': times, 'output': a_swirl, 'interpolation': 'LINEAR'},
     {'input': times, 'output': a_orbit, 'interpolation': 'LINEAR'},
     {'input': pulse_t, 'output': a_pulse, 'interpolation': 'LINEAR'},
     {'input': pulse_t, 'output': a_glow, 'interpolation': 'LINEAR'}],
     'channels': [
-    {'sampler': 0, 'target': {'node': flames_group, 'path': 'rotation'}},
-    {'sampler': 1, 'target': {'node': embers_group, 'path': 'rotation'}},
-    {'sampler': 2, 'target': {'node': 0, 'path': 'scale'}},
-    {'sampler': 3, 'target': {'node': 1, 'path': 'scale'}}]}
+    {'sampler': 0, 'target': {'node': embers_group, 'path': 'rotation'}},
+    {'sampler': 1, 'target': {'node': 0, 'path': 'scale'}},
+    {'sampler': 2, 'target': {'node': 1, 'path': 'scale'}}]}
 
 gltf = {'asset': {'version': '2.0', 'generator': 'Jarvis procedural fireball'},
         'extensionsUsed': ['KHR_materials_emissive_strength'],

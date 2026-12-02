@@ -462,6 +462,13 @@ setInterval(async () => {
   } catch (e) {}
 }, 120);
 
+// Jarvis: the in-page voice client drives the ring directly while it is
+// listening (state, live mic level, status word); null hands it back to /orb.
+window.jarvisRing = {
+  set(state, level = 0, label = null) { RING.local = state ? { state, level, label } : null; },
+  el: () => [...document.querySelectorAll(".ringcard")].find(e => e.isConnected && e.offsetWidth),
+};
+
 function ringAmp() {
   // the preserved aura pulse math: RMS+peak blend, auto-gain against a
   // rolling ceiling, contrast-expanded, fast attack / musical decay
@@ -518,15 +525,18 @@ function drawRing(sc) {
   // NO spin — the ring is still; ONE solid thick band + solid hot
   // rim; SPEAKING = the band pulses HOT WHITE on the live voice.
   // Core is CLEAR glass, wordmark + status sized to fill it.
-  const d = RING.data, st = d.state || "idle";
-  const amp = st === "speaking" ? ringAmp() : (RING.amp *= 0.9);
+  const d = RING.local ? { ...RING.data, ...RING.local } : RING.data, st = d.state || "idle";
+  // Jarvis: while listening the band breathes with the live microphone level.
+  const amp = st === "speaking" ? ringAmp()
+    : RING.local && st === "listening" ? (RING.amp += (Math.min(1, (d.level || 0) * 7) - RING.amp) * 0.45)
+    : (RING.amp *= 0.9);
   const t = Date.now() / 1000;          // wall clock: pages in sync
   const base = RING.COLS[st] || RING.COLS.idle;
   const tint = RING.MOODT[d.mood];
   const c = tint ? base.map((v, i) => Math.round(v * 0.35 + tint[i] * 0.65))
                  : base;
   // v4: SPEAKING = the band burns toward HOT WHITE on the live voice
-  const wp = st === "speaking" ? amp : 0;
+  const wp = st === "speaking" ? amp : RING.local && st === "listening" ? amp * 0.75 : 0;
   const bc = c.map((v, i) => Math.round(v + ([235, 250, 252][i] - v) * wp));
   const col = a => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
   const band = a => `rgba(${bc[0]},${bc[1]},${bc[2]},${a})`;
@@ -607,7 +617,7 @@ function drawRing(sc) {
   x.font = "600 14px 'SF Mono', Menlo, monospace";
   const status = { idle: "ACTIVE", listening: "LISTENING",
                    thinking: "THINKING", speaking: "SPEAKING" }[st];
-  x.fillText((status || "ACTIVE").split("").join(" "), 0, 28);
+  x.fillText((d.label || status || "ACTIVE").split("").join(" "), 0, 28);
   x.shadowBlur = 0; x.globalAlpha = 1;
   x.restore();
 }
@@ -1249,7 +1259,9 @@ function applyCmds(cmds) {
         if (c.op === "scale") {
           tw.scale = c.dir === "reset" ? 1 : Math.min(12, Math.max(0.12, at("scale") * (c.dir === "up" ? 1.4 : 1 / 1.4)));
         } else if (c.op === "rotate") {
-          if (c.dir === "reset") { tw.rx = 0; tw.ry = 0; t.vspin = 0; t.rvy = 0; }
+          // A spoken turn holds the new angle: the idle drift would blur it.
+          if (t.vspin !== 1.4) t.vspin = -0.12;
+          if (c.dir === "reset") { tw.rx = 0; tw.ry = 0; t.rvy = 0; }
           else if (c.dir === "left" || c.dir === "right") tw.ry = clampR(at("ry") + (c.dir === "left" ? -q : q));
           else if (c.dir === "around") tw.ry = clampR(at("ry") + Math.PI);
           else tw.rx = Math.max(-1.2, Math.min(1.2, at("rx") + (c.dir === "up" ? -q : q)));

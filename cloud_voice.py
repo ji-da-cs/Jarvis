@@ -7,7 +7,7 @@ optional Claude backend has no tools; only validated board directions execute.
 import asyncio
 import io
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sys
 import threading
@@ -25,6 +25,9 @@ DEFAULT_STT_MODEL = 'base.en'
 DEFAULT_AGENT_MODEL = 'claude-sonnet-5-5'
 # Beam 3 is the configuration the progress report benchmarks; 1 is greedy.
 DEFAULT_BEAM = 3
+# Vocabulary hint for Whisper; stageable file names are appended per turn.
+HINT_WORDS = ('Jarvis, show, hologram, disassemble, assemble, explode, halfway, fully, rotate, '
+              'left, right, bigger, smaller, spin, center, remove, next slide, presentation,')
 TAGS = re.compile(r'<<([^<>]{1,80})>>')
 NUMBERS = {w: i for i, w in enumerate(
     'zero one two three four five six seven eight nine ten eleven twelve thirteen '
@@ -52,42 +55,92 @@ def spoken_number(words):
     return None
 
 
-# Spoken gesture commands. A phrase must open with an action word, so talk
-# such as "this one is bigger than the last" never resizes anything.
-POSE_START = set('make get rotate turn tilt spin stop move shift slide push center centre bring zoom scale '
-                 'grow shrink enlarge remove delete close throw explode disassemble take flip reset face '
-                 'straighten hold freeze bigger smaller larger put normal original regular default '
-                 'reassemble'.split())
-FILLER = set("make get it its this that one them the a an to bit little lot much more please now "
-             "slightly some way of me for i can you could would will let's lets".split())
-POSE_RULES = [  # (pattern, direction); first match wins
-    (r"\b(?:remove|delete|get rid of|throw (?:it )?away|close)\b", 'remove'),
-    (r"\b(?:explode|disassemble|take)\b.*\b(?:halfway|half way|half)\b", 'spread 50'),
-    (r"\b(?:explode|disassemble|take)\b.*\b(?:a little|a bit|slightly|partly|partially)\b", 'spread 25'),
-    (r"\btake\b.*\bapart\b", 'disassemble'),
-    (r"\bput\b.*\bback together\b|\breassemble\b", 'assemble'),
-    (r"\b(?:normal|original|default|regular) size\b|\breset (?:the )?size\b", 'scale reset'),
-    (r"\b(?:bigger|larger|enlarge|grow|zoom in|scale up)\b", 'scale up'),
-    (r"\b(?:smaller|shrink|tinier|zoom out|scale down)\b", 'scale down'),
-    (r"\bstop (?:the )?(?:spinning|spin|rotating|rotation|turning)\b|\b(?:hold still|freeze)\b", 'spin stop'),
-    (r"\bspin\b", 'spin start'),
-    (r"\b(?:reset|straighten) (?:the )?(?:rotation|angle)\b|\bface (?:me|forward|front)\b|\bstraighten\b", 'rotate reset'),
-    (r"\bturn\b.*\baround\b|\bflip\b|\b180\b", 'rotate around'),
-    (r"\b(?:rotate|turn|spin)\b.*\bleft\b", 'rotate left'),
-    (r"\b(?:rotate|turn|spin)\b.*\bright\b", 'rotate right'),
-    (r"\b(?:tilt|rotate|turn)\b.*\bup\b", 'rotate up'),
-    (r"\b(?:tilt|rotate|turn)\b.*\bdown\b", 'rotate down'),
-    (r"\b(?:center|centre)\b|\b(?:move|bring|put)\b.*\b(?:center|centre|middle)\b", 'move center'),
-    (r"\b(?:move|shift|slide|push)\b.*\bleft\b", 'move left'),
-    (r"\b(?:move|shift|slide|push)\b.*\bright\b", 'move right'),
-    (r"\b(?:move|shift|slide|push)\b.*\bup\b", 'move up'),
-    (r"\b(?:move|shift|slide|push)\b.*\bdown\b", 'move down'),
-]
-POSE_WORDS = set("remove delete rid throw away close explode disassemble take apart halfway half partly partially "
-                 "normal original default regular size reset bigger larger enlarge grow zoom in scale up smaller "
-                 "shrink tinier out down stop spinning spin rotating rotation turning hold still freeze straighten "
-                 "angle face forward front turn around flip 180 rotate left right tilt center centre move bring put "
-                 "middle shift slide push on back together reassemble".split())
+# Spoken gesture commands. Word order is free ("rotate left" = "left rotate")
+# and synonyms are broad, but a phrase must open with an action, direction or
+# size word and stay short, so talk such as "this one is bigger than the last"
+# never moves anything.
+MOVE = r'move|go|slide|shift|push|drag|bring|put|nudge|send|place'
+TURN = r'rotate|rotated|rotating|turn|twist|swivel|spin|rotation|tilt'
+LEFT = r'left|leftwards?|counter ?clockwise|anti ?clockwise'
+RIGHT = r'right|rightwards?|clockwise'
+UP, DOWN = r'up|upwards?|higher|top', r'down|downwards?|lower|bottom'
+CENTER = r'center|centre|middle'
+BIG = r'bigger|larger|enlarge|grow|expand|increase|huge|large|big|zoom in|scale up|blow up'
+SMALL = r'smaller|shrink|reduce|decrease|tiny|small|zoom out|scale down|compress'
+EXPLODE = r'explode|exploded|exploding|disassemble|blow apart|break apart|take apart|pull apart|split|separate|spread|open up|apart'
+ASSEMBLE = r'put .*back together|back together|reassemble|assemble|rebuild|join|close up|collapse'
+FULL = r'fully|completely|all the way|totally|full|entirely|whole|max|maximum|100 ?(?:percent|%)'
+HALF = r'half|halfway|half way|50 ?(?:percent|%)|fifty percent'
+QUARTER = r'a little|a bit|slightly|partly|partially|quarter|25 ?(?:percent|%)|twenty five percent'
+MOST = r'mostly|three quarters|75 ?(?:percent|%)|seventy five percent'
+
+
+def _has(words, *groups):
+    return all(re.search(rf'\b(?:{g})\b', words) for g in groups)
+
+
+def _pose_direction(w):
+    """The board direction a cleaned phrase asks for, else None. First match wins."""
+    if _has(w, r'remove|delete|get rid of|throw (?:it )?away|discard|dismiss|close it|close the'):
+        return 'remove'
+    if _has(w, EXPLODE):
+        percent = re.search(r'\b(\d{1,3}) ?(?:percent|%)', w)
+        if _has(w, FULL):
+            return 'disassemble'
+        if percent and int(percent.group(1)) <= 100:
+            return f'spread {int(percent.group(1))}'
+        if _has(w, MOST):
+            return 'spread 75'
+        if _has(w, HALF):
+            return 'spread 50'
+        if _has(w, QUARTER):
+            return 'spread 25'
+        return 'disassemble'
+    if _has(w, ASSEMBLE):
+        return 'assemble'
+    if _has(w, r'(?:normal|original|default|regular|actual|starting) size|reset (?:the )?size'):
+        return 'scale reset'
+    if _has(w, BIG):
+        return 'scale up'
+    if _has(w, SMALL):
+        return 'scale down'
+    if _has(w, r'stop (?:the )?(?:spinning|spin|rotating|rotation|turning)|hold still|freeze|stay still'):
+        return 'spin stop'
+    if _has(w, r'(?:reset|straighten) (?:the )?(?:rotation|angle)|face (?:me|forward|front|the front)|straighten'):
+        return 'rotate reset'
+    if _has(w, r'turn .*around|flip|180|show (?:me )?the back|other side'):
+        return 'rotate around'
+    if _has(w, TURN):
+        for group, name in ((LEFT, 'left'), (RIGHT, 'right'), (UP, 'up'), (DOWN, 'down')):
+            if _has(w, group):
+                return f'rotate {name}'
+        if _has(w, r'spin|spinning'):
+            return 'spin start'
+    if _has(w, CENTER):
+        return 'move center'
+    for group, name in ((LEFT, 'left'), (RIGHT, 'right'), (UP, 'up'), (DOWN, 'down')):
+        if _has(w, group) and (_has(w, MOVE) or len(w.split()) <= 2):
+            return f'move {name}'
+    return None
+
+
+POSE_START = set(('make get rotate turn tilt spin stop move go shift slide push drag bring put nudge send place '
+                  'center centre zoom scale grow shrink enlarge expand increase reduce decrease remove delete '
+                  'discard dismiss close throw explode disassemble blow break pull split separate spread take open '
+                  'flip reset face straighten hold freeze stay bigger smaller larger left right up down half fully '
+                  'normal original regular default reassemble assemble rebuild join twist swivel can could '
+                  'counterclockwise clockwise anticlockwise show').split())
+VOCAB = set((MOVE + '|' + TURN + '|' + BIG + '|' + SMALL + '|' + EXPLODE + '|' + ASSEMBLE + '|' + FULL + '|'
+             + HALF + '|' + QUARTER + '|' + MOST + '|' + CENTER).replace('?', '').replace('(', ' ').replace(')', ' ')
+            .replace('|', ' ').replace('%', ' ').split())
+FILLER = set("make get it its this that one them the a an to bit little lot much more please now slightly some "
+             "way of me for i can you could would will let's lets by degrees percent all back together side "
+             "other show around face front forward stop still hold freeze size normal original regular default "
+             "actual starting reset straighten angle remove delete rid throw away discard dismiss close left "
+             "right up down upward upwards downward downwards higher lower top bottom leftward leftwards "
+             "rightward rightwards clockwise counter anti counterclockwise anticlockwise tilt flip 180 again "
+             "slightly quarter quarters three mostly half halfway fifty seventy five twenty spinning rotating "
+             "turning".split()) | VOCAB
 
 
 def clean_phrase(phrase):
@@ -100,15 +153,15 @@ def clean_phrase(phrase):
 
 def spoken_pose(phrase):
     """Map a spoken gesture phrase ("make the fireball bigger") to a direction, else None."""
-    words = clean_phrase(phrase)
+    words = clean_phrase(phrase).replace('-', ' ')
     parts = words.split()
-    if not parts or parts[0] not in POSE_START or len(parts) > 8:
+    if not parts or parts[0] not in POSE_START or len(parts) > 9:
         return None
-    for pattern, direction in POSE_RULES:
-        if re.search(pattern, words):
-            name = ' '.join(w for w in parts if w not in FILLER and w not in POSE_WORDS)
-            return f'board:{direction}' + (f' {name}' if name else '')
-    return None
+    direction = _pose_direction(words)
+    if not direction:
+        return None
+    name = ' '.join(w for w in parts if w not in FILLER and not w.isdigit())
+    return f'board:{direction}' + (f' {name}' if name else '')
 
 
 def spoken_slide(phrase):
@@ -179,15 +232,17 @@ def load_whisper(name):
         raise VoiceError('Speech model unavailable. Check the server model cache and Hugging Face network access.', 503) from error
 
 
-def run_whisper(model, pcm, beam_size=DEFAULT_BEAM):
+def run_whisper(model, pcm, beam_size=DEFAULT_BEAM, hotwords=None):
     # Segments are lazy: transcription happens while they are joined.
-    segments, _ = model.transcribe(pcm, language='en', beam_size=beam_size, vad_filter=True)
+    # hotwords biases decoding toward the board vocabulary ("fireball", not "firemall").
+    segments, _ = model.transcribe(pcm, language='en', beam_size=beam_size, vad_filter=True,
+                                   **({'hotwords': hotwords} if hotwords else {}))
     return ' '.join(segment.text.strip() for segment in segments).strip()
 
 
 class CloudVoice:
     def __init__(self, stage, port, model=DEFAULT_STT_MODEL, agent=False,
-                 agent_model=DEFAULT_AGENT_MODEL, log=False, beam_size=DEFAULT_BEAM):
+                 agent_model=DEFAULT_AGENT_MODEL, log=False, beam_size=DEFAULT_BEAM, hints=True):
         self.stage = stage
         # Print each transcript and its outcome to the launcher terminal
         # (never to a file) so a misheard phrase can be diagnosed.
@@ -197,6 +252,7 @@ class CloudVoice:
         self.agent = agent
         self.agent_model = agent_model
         self.beam_size = beam_size
+        self.hints = hints
         self.model = None
         self.model_lock = threading.Lock()
         self.lock = threading.Lock()
@@ -213,6 +269,18 @@ class CloudVoice:
                     f", transcribe {timing['transcribe_ms']:.0f} ms" if 'transcribe_ms' in timing else '') + \
                     (', cold' if timing.get('cold') else '') + ')'
             print(f'[voice] heard {heard!r} -> {outcome}{spent}', flush=True)
+
+    def vocabulary(self):
+        """Words Whisper should expect: the command set and every stageable name."""
+        if not self.hints:
+            return None
+        try:
+            from backtalk.board import media_paths, request
+            names = sorted({PurePosixPath(p).stem.replace('-', ' ').replace('_', ' ')
+                            for p in media_paths(request(self.base, '/props'))})
+        except Exception:
+            names = []
+        return HINT_WORDS + ' ' + ', '.join(names)
 
     def load_model(self):
         with self.model_lock:
@@ -259,7 +327,7 @@ class CloudVoice:
         self.load_model()
         timing['model_load_ms'] = ms_since(start)
         start = time.perf_counter()
-        text = run_whisper(self.model, pcm, self.beam_size)
+        text = run_whisper(self.model, pcm, self.beam_size, self.vocabulary())
         timing['transcribe_ms'] = ms_since(start)
         if not text:
             raise VoiceError('No speech detected. Try again or type a command.')
@@ -344,6 +412,15 @@ class CloudVoice:
             direction = 'board:' + verb.lower() + ((' ' + target) if target else '')
             self.route = 'direct'
             return f'<<{direction}>>Board command queued: {verb.lower()}.'
+        # Whisper often hears "show" as "sure"/"so"; and a bare name means show it.
+        lead = re.fullmatch(r"(?:sure|shore|so|showed|shows|sho|shaw|shall)[\s,]+(.+)", command_phrase, re.IGNORECASE)
+        candidate = lead.group(1) if lead else (command_phrase if len(command_phrase.split()) <= 3 else None)
+        if candidate:
+            from backtalk.board import guess_media
+            path = guess_media(candidate, self.base)
+            if path:
+                self.route = 'direct'
+                return f'<<board:show {PurePosixPath(path).with_suffix("")}>>'
         if hands_free and not addressed:
             raise Ignored()
         if not self.agent:

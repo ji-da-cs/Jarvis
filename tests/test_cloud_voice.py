@@ -162,12 +162,12 @@ class CloudVoiceTests(unittest.TestCase):
         # A name must match something on the stage, never fall back to the last item.
         code, result = self.post('/voice/text', b'{"text":"delete all my files"}')
         self.assertEqual(code, 400)
-        self.assertIn('Nothing called "all my files"', result['error'])
+        self.assertIn('Nothing called "my files"', result['error'])
         self.assertEqual(stage._CMDS, [])
         self.post('/state', json.dumps({'items': [{'title': 'Fireball', 'file': 'models/Fireball.gltf'}]}).encode())
         try:
             code, result = self.post('/voice/text', b'{"text":"rotate the fireball to the left"}')
-            self.assertEqual(result['commands'], [{'a': 'pose', 'op': 'rotate', 'dir': 'left', 'title': 'fireball'}])
+            self.assertEqual(result['commands'], [{'a': 'pose', 'op': 'rotate', 'dir': 'left', 'title': 'Fireball'}])
         finally:
             self.post('/state', b'{}')
         stage._CMDS.clear()
@@ -222,10 +222,10 @@ class CloudVoiceTests(unittest.TestCase):
         voice = CloudVoice(stage, 0, agent=True, agent_model='claude-test-model-1')
         voice.base = self.base
         with patch.dict(sys.modules, {'claude_agent_sdk': sdk}):
-            result = voice.turn(text='Could you rebuild the model for me')
+            result = voice.turn(text='Tell me about this model')
         self.assertEqual(captured['options']['model'], 'claude-test-model-1')
         self.assertEqual(captured['options']['tools'], [])
-        self.assertEqual(captured['prompt']['request'], 'Could you rebuild the model for me')
+        self.assertEqual(captured['prompt']['request'], 'Tell me about this model')
         self.assertEqual((result['reply'], result['commands_queued']), ('Done.', 1))
         self.assertEqual(stage._CMDS, [{'a': 'assemble'}])
         with urlopen(self.base + '/voice/status', timeout=5) as response:

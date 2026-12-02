@@ -119,6 +119,25 @@ class ReplayTests(unittest.TestCase):
         finally:
             model.unlink()
 
+    def test_misheard_names_and_free_word_order(self):
+        def say(text):
+            return bench.post(self.base, '/voice/text', json.dumps({'text': text}).encode(), 'application/json')[1]
+        # Whisper slips heard live: "firebar", "Fire Mall", a "show" heard as "sure", a bare name.
+        for heard in ('show firebar', 'Show Fire Mall', 'Sure, fireball.', 'Fireball'):
+            self.assertEqual(say(heard)['commands'][0]['src'], '/media/fx/fireball.png', heard)
+        self.assertIn('error', say('show fire mode'))
+        self.assertEqual(say('Left rotate.')['commands'], [{'a': 'pose', 'op': 'rotate', 'dir': 'left'}])
+        self.assertEqual(say('explode it fully')['commands'], [{'a': 'explode'}])
+        self.assertEqual(say('explode it half')['commands'][0]['amount'], 0.5)
+        self.assertEqual(say('slide it to the right')['commands'][0]['dir'], 'right')
+        self.assertEqual(say('this one is bigger than the last')['error'][:16], 'Agent mode is of')
+        stage._CMDS.clear()
+
+    def test_whisper_hears_the_board_vocabulary(self):
+        words = self.voice.vocabulary()
+        for name in ('fireball', 'glass hands', 'Demo assembly', 'halfway', 'Jarvis'):
+            self.assertIn(name, words)
+
     def test_audio_replay_scores_speech_and_writes_results(self):
         with tempfile.TemporaryDirectory() as folder:
             corpus = Path(folder)

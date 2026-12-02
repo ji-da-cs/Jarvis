@@ -36,6 +36,7 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | `vendor/barehands/media/{models,fx,holo,misc,slides}/` | Stageable files. The folder decides how a file renders. |
 | `tools/make_fireball.py` | Regenerates `media/models/Fireball.gltf` (parted, animated, self-contained). |
 | `DEMO.md` | Spoken demo script: what to say and what should happen. |
+| `instruction.md` | Hands-on test checklist: every supported phrase and synonym, and phrases that must do nothing. |
 | `tools/board.py` | CLI that sends the same bounded commands or prints `state` and `models`. |
 | `tools/browser_smoke.py` | Optional Playwright check against a running launcher. |
 | `tests/` | stdlib `unittest` suites (integration, cloud voice, launcher, slides). |
@@ -100,6 +101,10 @@ open stage tab ── POST /state heartbeat ┘  returns up to 8 queued commands
   turns return the transcript and timing alongside the error, so the benchmark
   can still score speech recognition. `load_whisper`/`run_whisper` are the single
   Whisper configuration shared by live use and `voice_bench.py librispeech`.
+- `stage.html` exposes `window.jarvisRing.set(state, level, label)`: while
+  listening, `voice-client.js` drives the ring's state word and band from the
+  microphone level, and anchors its hint, card and suggestions under the ring
+  (falling back to the bottom voice bar when no ring is on the stage).
 - `stage.html` fires a `jarvis:commands` event when a heartbeat delivers
   commands; `voice-client.js` uses it to time speech end → stage received.
 
@@ -124,7 +129,13 @@ with an action word, so hands-free chatter does not resize things.
 `find_media` matches by path, path without extension, or stem, then falls back
 to substring, treating spaces, hyphens and underscores alike. When an exact name
 is both a 3D model and a flat prop (`models/Fireball.gltf`, `fx/fireball.png`),
-the model wins. It must match
+the model wins. If nothing matches, `board.closest` takes a clearly nearest
+name (difflib ratio ≥ 0.6 and 0.12 ahead of the next), so Whisper slips such as
+"firebar" still resolve. `CloudVoice.answer` also treats "sure/so NAME" and a
+bare NAME as `show` via the stricter `guess_media`, after every real command.
+Whisper is primed per turn with `HINT_WORDS` plus all media stems
+(`CloudVoice.vocabulary`, passed as `hotwords`); benchmarks of general WER call
+`run_whisper` without hints. It must match
 **exactly one** file; several matches raise an error that lists them and asks for
 the full name (the benchmark scores this as `clarify`).
 

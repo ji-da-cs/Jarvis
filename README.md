@@ -19,7 +19,9 @@ press **Space** (or click the voice bar at the bottom) to start listening, and
 press it again to stop. While listening, just speak: each phrase is detected and
 sent when you pause, so your hands stay free for gestures. Board and slide
 commands run as heard; questions for Claude start with "Jarvis" ("Jarvis, what's
-on the stage?"), and other talk is ignored. The bar shows a live waveform, then a card with what was heard,
+on the stage?"), and other talk is ignored. While the Jarvis ring is on the stage, listening lives inside it: the ring reads
+LISTENING, HEARING or THINKING and its band pulses with your voice, and the
+results appear just under it. Without the ring, a voice bar at the bottom shows a live waveform. Either way you get a card with what was heard,
 what happened on the stage ("Slide 2 of 6", "Exploded view") and how long it
 took, plus tappable suggestions for what to say next. Press **V** for voice
 settings (hidden by default). Microphone access is requested only when
