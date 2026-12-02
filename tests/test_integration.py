@@ -59,7 +59,7 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(commands[2]['title'], 'Demo assembly')
 
     def test_show_props_from_every_media_folder(self):
-        dispatch(['board:show fireball', 'board:show glass-hands',
+        dispatch(['board:show fx/fireball', 'board:show glass-hands',
                   'board:show misc/glass-hands'], self.base)
         commands = request(self.base, '/state', {})
         self.assertEqual([c['src'] for c in commands],
@@ -69,7 +69,9 @@ class IntegrationTests(unittest.TestCase):
 
     def test_hologram_rejects_images_and_explode_is_renamed(self):
         with self.assertRaises(ValueError):
-            command('board:hologram fireball', self.base)
+            command('board:hologram glass-hands', self.base)
+        # "fireball" names both a 3D model and an fx image; the model wins.
+        self.assertEqual(command('board:hologram fireball', self.base)['src'], '/media/models/Fireball.gltf')
         with self.assertRaises(ValueError):
             command('board:explode', self.base)
 

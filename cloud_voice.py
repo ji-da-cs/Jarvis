@@ -52,18 +52,73 @@ def spoken_number(words):
     return None
 
 
+# Spoken gesture commands. A phrase must open with an action word, so talk
+# such as "this one is bigger than the last" never resizes anything.
+POSE_START = set('make get rotate turn tilt spin stop move shift slide push center centre bring zoom scale '
+                 'grow shrink enlarge remove delete close throw explode disassemble take flip reset face '
+                 'straighten hold freeze bigger smaller larger put normal original regular default '
+                 'reassemble'.split())
+FILLER = set("make get it its this that one them the a an to bit little lot much more please now "
+             "slightly some way of me for i can you could would will let's lets".split())
+POSE_RULES = [  # (pattern, direction); first match wins
+    (r"\b(?:remove|delete|get rid of|throw (?:it )?away|close)\b", 'remove'),
+    (r"\b(?:explode|disassemble|take)\b.*\b(?:halfway|half way|half)\b", 'spread 50'),
+    (r"\b(?:explode|disassemble|take)\b.*\b(?:a little|a bit|slightly|partly|partially)\b", 'spread 25'),
+    (r"\btake\b.*\bapart\b", 'disassemble'),
+    (r"\bput\b.*\bback together\b|\breassemble\b", 'assemble'),
+    (r"\b(?:normal|original|default|regular) size\b|\breset (?:the )?size\b", 'scale reset'),
+    (r"\b(?:bigger|larger|enlarge|grow|zoom in|scale up)\b", 'scale up'),
+    (r"\b(?:smaller|shrink|tinier|zoom out|scale down)\b", 'scale down'),
+    (r"\bstop (?:the )?(?:spinning|spin|rotating|rotation|turning)\b|\b(?:hold still|freeze)\b", 'spin stop'),
+    (r"\bspin\b", 'spin start'),
+    (r"\b(?:reset|straighten) (?:the )?(?:rotation|angle)\b|\bface (?:me|forward|front)\b|\bstraighten\b", 'rotate reset'),
+    (r"\bturn\b.*\baround\b|\bflip\b|\b180\b", 'rotate around'),
+    (r"\b(?:rotate|turn|spin)\b.*\bleft\b", 'rotate left'),
+    (r"\b(?:rotate|turn|spin)\b.*\bright\b", 'rotate right'),
+    (r"\b(?:tilt|rotate|turn)\b.*\bup\b", 'rotate up'),
+    (r"\b(?:tilt|rotate|turn)\b.*\bdown\b", 'rotate down'),
+    (r"\b(?:center|centre)\b|\b(?:move|bring|put)\b.*\b(?:center|centre|middle)\b", 'move center'),
+    (r"\b(?:move|shift|slide|push)\b.*\bleft\b", 'move left'),
+    (r"\b(?:move|shift|slide|push)\b.*\bright\b", 'move right'),
+    (r"\b(?:move|shift|slide|push)\b.*\bup\b", 'move up'),
+    (r"\b(?:move|shift|slide|push)\b.*\bdown\b", 'move down'),
+]
+POSE_WORDS = set("remove delete rid throw away close explode disassemble take apart halfway half partly partially "
+                 "normal original default regular size reset bigger larger enlarge grow zoom in scale up smaller "
+                 "shrink tinier out down stop spinning spin rotating rotation turning hold still freeze straighten "
+                 "angle face forward front turn around flip 180 rotate left right tilt center centre move bring put "
+                 "middle shift slide push on back together reassemble".split())
+
+
+def clean_phrase(phrase):
+    """Lowercase words with punctuation, a "hey Jarvis" opener and polite filler removed."""
+    words = re.sub(r"[^\w\s']", ' ', phrase.casefold())
+    words = re.sub(r'^(?:(?:hey|ok|okay)\s+)?jarvis\s+', '', ' '.join(words.split()))
+    words = re.sub(r'\s+(?:please|now)$', '', words).strip()
+    return re.sub(r"^(?:(?:can|could|would|will) you |please |let'?s )+", '', words)
+
+
+def spoken_pose(phrase):
+    """Map a spoken gesture phrase ("make the fireball bigger") to a direction, else None."""
+    words = clean_phrase(phrase)
+    parts = words.split()
+    if not parts or parts[0] not in POSE_START or len(parts) > 8:
+        return None
+    for pattern, direction in POSE_RULES:
+        if re.search(pattern, words):
+            name = ' '.join(w for w in parts if w not in FILLER and w not in POSE_WORDS)
+            return f'board:{direction}' + (f' {name}' if name else '')
+    return None
+
+
 def spoken_slide(phrase):
     """Map a spoken presentation phrase to a board direction, else None.
 
     Deterministic, so a deck can be driven with no agent account. Whisper adds
     punctuation and filler, so both are stripped before matching.
     """
-    words = re.sub(r"[^\w\s']", ' ', phrase.casefold())
-    words = re.sub(r'^(?:(?:hey|ok|okay)\s+)?jarvis\s+', '', ' '.join(words.split()))
-    words = re.sub(r'\s+(?:please|now)$', '', words).strip()
     # Polite openers: "can you go to slide two", "please next slide", "let's ..."
-    words = re.sub(r"^(?:(?:can|could|would|will) you |please |let'?s )+", '', words)
-    words = re.sub(r'^goto ', 'go to ', words)
+    words = re.sub(r'^goto ', 'go to ', clean_phrase(phrase))
     # Whisper often hears a clipped "end the presentation" as "and the presentation".
     if re.fullmatch(rf'(?:end|and|stop|close|exit|quit|hide)(?: the)? {DECK_WORDS}', words):
         return 'board:slides off'
@@ -88,6 +143,14 @@ def spoken_slide(phrase):
         if number and number <= 999:
             return f'board:slide {number}'
     return None
+
+
+# "Jarvis, ..." / "hey Jarvis ..." at the start of an utterance.
+WAKE = re.compile(r"^\W*(?:(?:hey|ok|okay)\W+)?jarvis\b\W*", re.IGNORECASE)
+
+
+class Ignored(Exception):
+    """Hands-free speech that is neither a board command nor addressed to Jarvis."""
 
 
 class VoiceError(Exception):
@@ -224,6 +287,11 @@ class CloudVoice:
                 'models, fx, holo or misc folders), <<board:hologram MODEL NAME>>, '
                 '<<board:disassemble>>, <<board:assemble>>, <<board:hover>>, '
                 '<<board:clear>>, or <<board:reset>>. Use only files in the supplied catalog. '
+                'The spoken versions of the hand gestures act on NAME, or on the item last '
+                'touched: <<board:scale up|down|reset NAME>>, <<board:rotate '
+                'left|right|up|down|around|reset NAME>>, <<board:spin NAME>> and <<board:spin stop>>, '
+                '<<board:move left|right|up|down|center NAME>>, <<board:spread PERCENT NAME>> '
+                '(explode partway, 0-100) and <<board:remove NAME>>. '
                 '<<board:slides>> or <<board:slides DECK NAME>> presents a PDF slide '
                 'deck full screen; <<board:slide next>>, <<board:slide previous>>, '
                 '<<board:slide first>>, <<board:slide last>> or <<board:slide N>> '
@@ -247,9 +315,13 @@ class CloudVoice:
             raise VoiceError('The agent returned no reply. Try again.', 502)
         return reply
 
-    def answer(self, text):
+    def answer(self, text, hands_free=False):
+        """Reply text with board tags. Hands-free speech reaches Claude only when
+        it starts with "Jarvis", so talk aimed at an audience is ignored."""
         # Exact board commands remain useful without an agent account.
         phrase = text.strip().rstrip('.!?').strip()
+        addressed = bool(WAKE.match(phrase))
+        command_phrase = WAKE.sub('', phrase) or phrase
         slide = spoken_slide(phrase)
         if slide:
             self.route = 'slide'
@@ -260,19 +332,26 @@ class CloudVoice:
             reply = ('Presentation ended.' if slide == 'board:slides off' else
                      'Starting the presentation.' if slide.startswith('board:slides') else '')
             return f'<<{slide}>>' + reply
-        direct = re.fullmatch(r'(show|hologram|disassemble|assemble|hover|reset|clear|slides?)(?:\s+(.+))?',
-                              phrase, re.IGNORECASE)
+        posed = spoken_pose(phrase)
+        if posed:
+            self.route = 'pose'
+            return f'<<{posed}>>'
+        direct = re.fullmatch(r'(show|hologram|disassemble|assemble|hover|reset|clear|slides?|'
+                              r'scale|rotate|spin|move|spread|remove)(?:\s+(.+))?',
+                              command_phrase, re.IGNORECASE)
         if direct:
             verb, target = direct.groups()
             direction = 'board:' + verb.lower() + ((' ' + target) if target else '')
             self.route = 'direct'
             return f'<<{direction}>>Board command queued: {verb.lower()}.'
+        if hands_free and not addressed:
+            raise Ignored()
         if not self.agent:
             raise VoiceError('Agent mode is off. Try “start the presentation”, “next slide”, “show Demo assembly”, or “disassemble”; start with --cloud-agent for conversation.', 503)
         self.route = 'agent'
         return asyncio.run(asyncio.wait_for(self.ask_agent(text), timeout=90))
 
-    def turn(self, *, audio=None, text=None, received=None):
+    def turn(self, *, audio=None, text=None, received=None, hands_free=False):
         """One voice turn. received = perf_counter() when the request arrived.
 
         The result carries per-stage timing so the benchmark and the live
@@ -288,16 +367,29 @@ class CloudVoice:
             self.route = None
             if audio is not None:
                 timing.update(stt_model=self.model_name, beam_size=self.beam_size)
-                text = self.transcribe(audio, timing)
+                try:
+                    text = self.transcribe(audio, timing)
+                except VoiceError as error:
+                    # Hands-free segments that hold no words (a cough, a door) are not errors.
+                    if hands_free and str(error).startswith('No speech detected'):
+                        raise Ignored() from error
+                    raise
             if not isinstance(text, str) or not text.strip() or len(text) > 4000:
                 raise VoiceError('Enter a command of up to 4000 characters.')
             start = time.perf_counter()
-            reply = self.answer(text.strip())
+            reply = self.answer(text.strip(), hands_free)
             timing['route_ms'] = ms_since(start)
             start = time.perf_counter()
             commands = []
             for tag in TAGS.findall(reply):
-                cmd = command(tag.strip(), self.base)
+                try:
+                    cmd = command(tag.strip(), self.base)
+                except ValueError as error:
+                    # Offer each match as a full command the client can resend.
+                    if getattr(error, 'names', None):
+                        verb = tag.strip()[6:].split(' ', 1)[0]
+                        error.choices = [f'{verb} {name}' for name in error.names[:6]]
+                    raise
                 if cmd is not None:
                     commands.append(cmd)
             timing['validate_ms'] = ms_since(start)
@@ -308,12 +400,19 @@ class CloudVoice:
             return {'transcript': text.strip(), 'reply': TAGS.sub('', reply).strip(),
                     'commands_queued': len(commands), 'commands': commands,
                     'route': self.route, 'timing': timing}
+        except Ignored:
+            timing['server_ms'] = ms_since(received)
+            self.trace(text, 'ignored (hands-free, not a command)', timing)
+            return {'transcript': text.strip() if isinstance(text, str) else '', 'reply': '',
+                    'commands_queued': 0, 'commands': [], 'route': 'ignored', 'timing': timing}
         except VoiceError as error:
             self.fail(error, text, timing, received)
             raise
         except (ValueError, AssertionError) as error:
             wrapped = VoiceError(str(error))
             self.fail(wrapped, text, timing, received)
+            if getattr(error, 'choices', None):
+                wrapped.detail['choices'] = error.choices
             raise wrapped from error
         except TimeoutError as error:
             wrapped = VoiceError('The agent took too long. Please try again.', 504)
@@ -392,7 +491,8 @@ def handler_for(stage, voice):
                 if len(body) != size:
                     raise VoiceError('Incomplete upload.')
                 if self.path == '/voice/audio':
-                    result = voice.turn(audio=body, received=received)
+                    result = voice.turn(audio=body, received=received,
+                                        hands_free=self.headers.get('X-Voice-Mode') == 'hands-free')
                 else:
                     try:
                         message = json.loads(body)
@@ -400,7 +500,8 @@ def handler_for(stage, voice):
                             raise ValueError()
                     except (ValueError, UnicodeDecodeError):
                         raise VoiceError('Expected a JSON object with text.')
-                    result = voice.turn(text=message.get('text'), received=received)
+                    result = voice.turn(text=message.get('text'), received=received,
+                                        hands_free=message.get('mode') == 'hands-free')
                 self._json(result)
             except VoiceError as error:
                 self._json({'error': str(error), **error.detail}, error.status)

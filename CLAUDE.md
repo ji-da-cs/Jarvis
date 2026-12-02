@@ -25,7 +25,7 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | --- | --- |
 | `launch.py` | Entry point. Starts the Barehands server in-process and picks a voice mode. |
 | `cloud_voice.py` | Browser-mic mode: `/voice/*` endpoints, in-memory Whisper, deterministic phrase matching, optional tool-less Claude Agent SDK call. |
-| `web/voice-client.js` | Browser side of cloud voice: hold-Space recording, the **V** panel, status toast, speechSynthesis replies, live-trial timing log. |
+| `web/voice-client.js` | Browser side of cloud voice: the voice bar (Space toggles hands-free listening; an AudioWorklet speech detector cuts each phrase and uploads it as 16 kHz WAV), outcome cards, context suggestions, the **V** settings panel, live-trial timing log. Replies are spoken only if enabled. |
 | `web/record.html` | Corpus recorder served at `/voice/record`. Clips stay in the browser and download as a zip with `manifest.jsonl`. |
 | `bench/prompts.json` | Labelled prompts (text, expected direction, kind) for the recorder and `voice_bench.py`. `bench/recordings/` is gitignored. |
 | `tools/voice_bench.py` | Voice benchmark: `replay`, `sweep` (one server per Whisper model), `librispeech` (WER), `summary`. Stdlib only except `librispeech`. |
@@ -34,6 +34,8 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | `vendor/barehands/stage.html` | The stage UI (about 3k lines). Loads `/slides.js` and `/voice-client.js` at the end. |
 | `vendor/barehands/slides.js` | Full-screen PDF deck backdrop using pdf.js from the CDN. |
 | `vendor/barehands/media/{models,fx,holo,misc,slides}/` | Stageable files. The folder decides how a file renders. |
+| `tools/make_fireball.py` | Regenerates `media/models/Fireball.gltf` (parted, animated, self-contained). |
+| `DEMO.md` | Spoken demo script: what to say and what should happen. |
 | `tools/board.py` | CLI that sends the same bounded commands or prints `state` and `models`. |
 | `tools/browser_smoke.py` | Optional Playwright check against a running launcher. |
 | `tests/` | stdlib `unittest` suites (integration, cloud voice, launcher, slides). |
@@ -108,8 +110,21 @@ open stage tab ── POST /state heartbeat ┘  returns up to 8 queued commands
 `clear`, `slides [NAME]`, `slides off`, and
 `slide next|previous|first|last|N`.
 
+Spoken hand gestures, all sent as one stage action `pose` (`op` + `dir`):
+`scale up|down|reset [NAME]`, `rotate left|right|up|down|around|reset [NAME]`,
+`spin [NAME]` / `spin stop`, `move left|right|up|down|center [NAME]`,
+`spread PERCENT [NAME]` (partial explode) and `remove [NAME]`. A NAME must match
+an item in the current scene (`board.on_stage`), because the stage falls back to
+the last touched item; without a NAME that fallback is the intent. The stage
+glides to the new pose (`c.tw` in `stage.html`) and a hand grab cancels it.
+`cloud_voice.spoken_pose` maps natural phrases ("make the fireball bigger",
+"turn it around", "explode it halfway") and only fires when the phrase opens
+with an action word, so hands-free chatter does not resize things.
+
 `find_media` matches by path, path without extension, or stem, then falls back
-to substring, treating spaces, hyphens and underscores alike. It must match
+to substring, treating spaces, hyphens and underscores alike. When an exact name
+is both a 3D model and a flat prop (`models/Fireball.gltf`, `fx/fireball.png`),
+the model wins. It must match
 **exactly one** file; several matches raise an error that lists them and asks for
 the full name (the benchmark scores this as `clarify`).
 
@@ -144,6 +159,11 @@ on). Everything else goes to the agent, or returns a 503 when agent mode is off.
 - **Cloud agent has no tools**: `tools=[]`, `allowed_tools=[]`,
   `setting_sources=[]`, `max_turns=1`, and `can_use_tool` always denies. Scene
   data and filenames are treated as data, not instructions.
+- **Hands-free mode** (`X-Voice-Mode: hands-free`, or `"mode": "hands-free"` in
+  `/voice/text`): speech that is neither a board command nor starts with
+  "Jarvis" returns `route: "ignored"` and never reaches Claude; a segment with no
+  words is ignored rather than an error. Keep this gate: an always-on mic must
+  not turn audience talk into agent calls.
 - Cloud voice POSTs are **same-origin only** (`Origin` and `Sec-Fetch-Site`
   checks). Size limits: 8 MB of audio, 20 kB of text, 30 s of speech, 4000
   characters. One turn at a time (a lock returns 409 when busy). Audio stays in

@@ -15,8 +15,14 @@ python3 launch.py
 That single command starts the motion stage and browser microphone controls.
 On first run it automatically prepares the voice dependencies in `.venv/`; later
 runs reuse them. Open the printed address in Chrome, allow camera access, and
-hold **Space** to talk; release it to send. Press **V** to show or hide the
-Cloud voice panel (hidden by default). Microphone access is requested only when
+press **Space** (or click the voice bar at the bottom) to start listening, and
+press it again to stop. While listening, just speak: each phrase is detected and
+sent when you pause, so your hands stay free for gestures. Board and slide
+commands run as heard; questions for Claude start with "Jarvis" ("Jarvis, what's
+on the stage?"), and other talk is ignored. The bar shows a live waveform, then a card with what was heard,
+what happened on the stage ("Slide 2 of 6", "Exploded view") and how long it
+took, plus tappable suggestions for what to say next. Press **V** for voice
+settings (hidden by default). Microphone access is requested only when
 you first talk. Use `--motion-only` to skip voice
 dependencies, or `--voice` for the optional native desktop Backtalk mode.
 A six-piece demo assembly is queued automatically. For model/voice work without
@@ -77,11 +83,14 @@ access only over HTTPS or localhost. This server has no built-in login; binding
 to all interfaces does not add authentication. Use the proxy's secure address.
 Do not expose this development server directly to the public Internet.
 
-Hold **Space** to record and release to send; while the panel is hidden, a small
-status pill shows what was heard and the reply. Press **V** to open the **Cloud
-voice** panel, which has Start microphone / Stop and send, a transcript, typed
-fallback, and a Read replies aloud option. Recording stops automatically
-after about 30 seconds and releases the microphone. Audio is decoded and
+Press **Space** to start or stop hands-free listening. Only detected phrases are
+uploaded, as 16 kHz WAV; silence never leaves the browser. The voice bar shows what was heard,
+the outcome and Claude's reply as text; when a name matches several files it
+offers each one as a button. If the microphone picks up no sound, it says so
+instead of sending silence. Press **V** for the settings panel: transcription
+method, typed fallback, Start/Stop listening, the trial log and Read replies
+aloud (off by default). A single phrase is capped at 15 seconds, and turning
+listening off releases the microphone. Audio is decoded and
 transcribed in memory, not saved to a file. The stage, transcript, and reply are
 shared by everyone accessing this single-user server, so use one private session.
 
@@ -104,6 +113,21 @@ Once a transcription method is available, exact board commands work without agen
 transcripts or typed input: `show Demo assembly`, `hologram Demo assembly`,
 `disassemble`, `assemble`, `hover`, `reset`, `clear`, plus the slide phrases above. They are deterministic board
 controls, not an LLM. Other phrases report that agent mode is off.
+
+Spoken versions of the hand gestures work the same way, with or without the
+agent, on the item you name or the one you last used:
+
+| Gesture | Say |
+| --- | --- |
+| Two hands = scale | "make it bigger", "make the fireball smaller", "normal size" |
+| Hold still = rotate | "rotate left", "turn it to the right", "turn it around", "tilt it up", "face me" |
+| Release with momentum | "spin it", "stop spinning" |
+| Pinch-drag = move | "move it left / right / up / down", "move it to the center" |
+| Empty pinch sideways = explode scrub | "explode it halfway", "take it apart a little", "take it apart", "put it back together" |
+| Tap an open item = close | "remove it", "get rid of the fireball" |
+
+A name has to match something on the stage, so "delete all my files" removes
+nothing. See [DEMO.md](DEMO.md) for a full spoken demo script.
 
 `show NAME` finds any file in `media/models`, `media/fx`, `media/holo`, or
 `media/misc` by filename, stem, or folder path (e.g. `show fireball`,
@@ -260,7 +284,8 @@ user overlay, never overwritten. Unless `voice.json` sets `model` or
 `deep_model`, the agent uses `claude-sonnet-5-5`, and "switch to the deep model"
 uses `claude-opus-5-5`. Push-to-talk and Backtalk's existing permission
 prompts remain the defaults. The stage bridge only accepts show, hologram,
-disassemble, assemble, hover, reset and clear; it cannot execute shell commands.
+disassemble, assemble, hover, reset, clear, slides and the gesture verbs; it
+cannot execute shell commands.
 The Claude agent retains Backtalk's normal tools and permission checks.
 
 Ctrl-C stops the processes started by this launcher. `--port 9000` selects a

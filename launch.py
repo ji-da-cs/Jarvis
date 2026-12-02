@@ -30,8 +30,13 @@ sentence: <<board:show Demo assembly>>, <<board:hologram Demo assembly>>,
 disassemble/assemble/hover optionally accept a title. PDF slide decks in
 media/slides present full screen: <<board:slides>> (or <<board:slides NAME>>),
 <<board:slide next>>, <<board:slide previous>>, <<board:slide first>>,
-<<board:slide last>>, <<board:slide N>>, and <<board:slides off>>. Never invent
-other tags.
+<<board:slide last>>, <<board:slide N>>, and <<board:slides off>>. Spoken
+versions of the hand gestures act on NAME (an item on the stage) or the item
+last touched: <<board:scale up|down|reset NAME>>,
+<<board:rotate left|right|up|down|around|reset NAME>>, <<board:spin NAME>>,
+<<board:spin stop>>, <<board:move left|right|up|down|center NAME>>,
+<<board:spread PERCENT NAME>> (explode partway, 0-100) and <<board:remove NAME>>.
+Never invent other tags.
 Tags execute when their accompanying sentence starts playing. Always include a
 spoken sentence after a tag. Board actions only affect this local visual stage.
 For available models and props read vendor/barehands/media or GET /props at board_url.

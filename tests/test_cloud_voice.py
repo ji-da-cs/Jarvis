@@ -128,6 +128,50 @@ class CloudVoiceTests(unittest.TestCase):
         with self.assertRaises(HTTPError):
             urlopen(self.base + '/voice/../cloud_voice.py', timeout=5)
 
+    def test_hands_free_ignores_chatter_but_runs_commands(self):
+        hands_free = {'X-Voice-Mode': 'hands-free'}
+        with patch.object(self.voice, 'transcribe', return_value='As you can see, it works.'):
+            code, result = self.post('/voice/audio', b'audio', 'audio/webm', hands_free)
+        self.assertEqual((code, result['route'], result['commands']), (200, 'ignored', []))
+        with patch.object(self.voice, 'transcribe', return_value='Jarvis, disassemble.'):
+            code, result = self.post('/voice/audio', b'audio', 'audio/webm', hands_free)
+        self.assertEqual((code, result['commands']), (200, [{'a': 'explode'}]))
+        # A segment with no words is not an error in hands-free mode.
+        with patch.object(self.voice, 'transcribe', side_effect=cloud_voice.VoiceError('No speech detected. Try again.')):
+            code, result = self.post('/voice/audio', b'audio', 'audio/webm', hands_free)
+        self.assertEqual((code, result['route']), (200, 'ignored'))
+        self.assertEqual(stage._CMDS, [{'a': 'explode'}])
+
+    def test_hands_free_sends_only_addressed_speech_to_claude(self):
+        asked = []
+        voice = CloudVoice(stage, 0, agent=True)
+        voice.base = self.base
+        async def ask(text):
+            asked.append(text)
+            return 'Here is the stage.'
+        with patch.object(voice, 'ask_agent', ask):
+            self.assertEqual(voice.turn(text='what a great model', hands_free=True)['route'], 'ignored')
+            self.assertEqual(voice.turn(text='Hey Jarvis, what is on the stage?', hands_free=True)['route'], 'agent')
+        self.assertEqual(asked, ['Hey Jarvis, what is on the stage?'])
+
+    def test_spoken_gestures_target_only_items_on_the_stage(self):
+        code, result = self.post('/voice/text', b'{"text":"make it bigger"}')
+        self.assertEqual((code, result['route'], result['commands']),
+                         (200, 'pose', [{'a': 'pose', 'op': 'scale', 'dir': 'up'}]))
+        stage._CMDS.clear()
+        # A name must match something on the stage, never fall back to the last item.
+        code, result = self.post('/voice/text', b'{"text":"delete all my files"}')
+        self.assertEqual(code, 400)
+        self.assertIn('Nothing called "all my files"', result['error'])
+        self.assertEqual(stage._CMDS, [])
+        self.post('/state', json.dumps({'items': [{'title': 'Fireball', 'file': 'models/Fireball.gltf'}]}).encode())
+        try:
+            code, result = self.post('/voice/text', b'{"text":"rotate the fireball to the left"}')
+            self.assertEqual(result['commands'], [{'a': 'pose', 'op': 'rotate', 'dir': 'left', 'title': 'fireball'}])
+        finally:
+            self.post('/state', b'{}')
+        stage._CMDS.clear()
+
     def test_no_agent_fallback_is_explicit(self):
         code, result = self.post('/voice/text', b'{"text":"Explain the model"}')
         self.assertEqual(code, 503)
@@ -178,10 +222,10 @@ class CloudVoiceTests(unittest.TestCase):
         voice = CloudVoice(stage, 0, agent=True, agent_model='claude-test-model-1')
         voice.base = self.base
         with patch.dict(sys.modules, {'claude_agent_sdk': sdk}):
-            result = voice.turn(text='Put the model back together')
+            result = voice.turn(text='Could you rebuild the model for me')
         self.assertEqual(captured['options']['model'], 'claude-test-model-1')
         self.assertEqual(captured['options']['tools'], [])
-        self.assertEqual(captured['prompt']['request'], 'Put the model back together')
+        self.assertEqual(captured['prompt']['request'], 'Could you rebuild the model for me')
         self.assertEqual((result['reply'], result['commands_queued']), ('Done.', 1))
         self.assertEqual(stage._CMDS, [{'a': 'assemble'}])
         with urlopen(self.base + '/voice/status', timeout=5) as response:

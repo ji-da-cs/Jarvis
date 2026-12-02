@@ -59,6 +59,7 @@ class ReplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         media = Path(cls.tmp.name)
+        cls.tmp_media = media
         for name, data in {'models/Demo assembly.gltf': b'{}', 'fx/fireball.png': b'png',
                            'misc/glass-hands.png': b'png', 'slides/Progress update.pdf': b'%PDF-1.4\n%%EOF\n',
                            'models/gear-small.glb': b'glb', 'models/gear-large.glb': b'glb'}.items():
@@ -104,6 +105,19 @@ class ReplayTests(unittest.TestCase):
                                  'kind': 'ambiguous'}], text=True)
         self.assertEqual(result['outcome'], 'correct')
         self.assertIn('gear-large, gear-small. Say the full name.', result['error'])
+        # The response offers each match as a command the page can resend.
+        code, data, _ = bench.post(self.base, '/voice/text', b'{"text":"show gear"}', 'application/json')
+        self.assertEqual((code, data['choices']), (400, ['show gear-large', 'show gear-small']))
+
+    def test_same_name_prefers_the_3d_model(self):
+        model = self.tmp_media / 'models' / 'fireball.glb'
+        model.write_bytes(b'glb')
+        try:
+            show = lambda t: bench.post(self.base, '/voice/text', json.dumps({'text': t}).encode(), 'application/json')[1]
+            self.assertEqual(show('show fireball')['commands'][0]['src'], '/media/models/fireball.glb')
+            self.assertEqual(show('show fx/fireball')['commands'][0]['src'], '/media/fx/fireball.png')
+        finally:
+            model.unlink()
 
     def test_audio_replay_scores_speech_and_writes_results(self):
         with tempfile.TemporaryDirectory() as folder:

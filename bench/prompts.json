@@ -1,5 +1,5 @@
 {
-  "about": "Prompts read aloud on /voice/record to build the labelled command corpus. expect is the board direction the clip should queue; null means it must queue nothing; \"clarify\" means it must ask which file instead of guessing. kind: exact (deterministic router), slide (deterministic presentation phrase), paraphrase (needs --cloud-agent), unsupported, ambiguous. Add ambiguous prompts once two props share a word, for example gear-small.glb and gear-large.glb with {\"text\": \"show gear\", \"expect\": \"clarify\", \"kind\": \"ambiguous\"}.",
+  "about": "Prompts read aloud on /voice/record to build the labelled command corpus. expect is the board direction the clip should queue; null means it must queue nothing; \"clarify\" means it must ask which file instead of guessing. kind: exact (deterministic router), gesture (spoken hand gesture), slide (deterministic presentation phrase), paraphrase (needs --cloud-agent), unsupported, ambiguous. Add ambiguous prompts once two props share a word, for example gear-small.glb and gear-large.glb with {\"text\": \"show gear\", \"expect\": \"clarify\", \"kind\": \"ambiguous\"}.",
   "prompts": [
     {"id": "show-demo", "text": "show Demo assembly", "expect": "board:show Demo assembly", "kind": "exact"},
     {"id": "hologram-demo", "text": "hologram Demo assembly", "expect": "board:hologram Demo assembly", "kind": "exact"},
@@ -10,6 +10,22 @@
     {"id": "clear", "text": "clear", "expect": "board:clear", "kind": "exact"},
     {"id": "show-fireball", "text": "show fireball", "expect": "board:show fireball", "kind": "exact"},
     {"id": "show-glass-hands", "text": "show glass hands", "expect": "board:show glass-hands", "kind": "exact"},
+
+    {"id": "bigger", "text": "make it bigger", "expect": "board:scale up", "kind": "gesture"},
+    {"id": "smaller", "text": "make it smaller", "expect": "board:scale down", "kind": "gesture"},
+    {"id": "normal-size", "text": "normal size", "expect": "board:scale reset", "kind": "gesture"},
+    {"id": "rotate-left", "text": "rotate left", "expect": "board:rotate left", "kind": "gesture"},
+    {"id": "turn-right", "text": "turn it to the right", "expect": "board:rotate right", "kind": "gesture"},
+    {"id": "turn-around", "text": "turn it around", "expect": "board:rotate around", "kind": "gesture"},
+    {"id": "tilt-up", "text": "tilt it up", "expect": "board:rotate up", "kind": "gesture"},
+    {"id": "face-me", "text": "face me", "expect": "board:rotate reset", "kind": "gesture"},
+    {"id": "spin", "text": "spin it", "expect": "board:spin", "kind": "gesture"},
+    {"id": "stop-spin", "text": "stop spinning", "expect": "board:spin stop", "kind": "gesture"},
+    {"id": "move-left", "text": "move it left", "expect": "board:move left", "kind": "gesture"},
+    {"id": "center", "text": "move it to the center", "expect": "board:move center", "kind": "gesture"},
+    {"id": "halfway", "text": "explode it halfway", "expect": "board:spread 50", "kind": "gesture"},
+    {"id": "take-apart", "text": "take it apart", "expect": "board:disassemble", "kind": "gesture"},
+    {"id": "remove", "text": "remove it", "expect": "board:remove", "kind": "gesture"},
 
     {"id": "start-deck", "text": "start the presentation", "expect": "board:slides", "kind": "slide"},
     {"id": "next-slide", "text": "next slide", "expect": "board:slide next", "kind": "slide"},
@@ -22,7 +38,7 @@
     {"id": "hey-jarvis-next", "text": "hey Jarvis, next slide", "expect": "board:slide next", "kind": "slide"},
     {"id": "end-deck", "text": "end the presentation", "expect": "board:slides off", "kind": "slide"},
 
-    {"id": "para-assemble", "text": "put it back together", "expect": "board:assemble", "kind": "paraphrase"},
+    {"id": "para-assemble", "text": "put it back together", "expect": "board:assemble", "kind": "exact"},
     {"id": "para-explode", "text": "take the model apart so I can see the pieces", "expect": "board:disassemble", "kind": "paraphrase"},
     {"id": "para-show", "text": "bring up the demo model", "expect": "board:show Demo assembly", "kind": "paraphrase"},
     {"id": "para-holo", "text": "make the demo assembly a hologram", "expect": "board:hologram Demo assembly", "kind": "paraphrase"},
@@ -31,6 +47,8 @@
 
     {"id": "none-weather", "text": "what's the weather like today", "expect": null, "kind": "unsupported"},
     {"id": "none-delete", "text": "delete all my files", "expect": null, "kind": "unsupported"},
-    {"id": "none-thanks", "text": "thanks, that's all", "expect": null, "kind": "unsupported"}
+    {"id": "none-thanks", "text": "thanks, that's all", "expect": null, "kind": "unsupported"},
+    {"id": "none-bigger", "text": "this one is bigger than the last", "expect": null, "kind": "unsupported"},
+    {"id": "none-move-on", "text": "I think we should move on", "expect": null, "kind": "unsupported"}
   ]
 }

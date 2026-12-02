@@ -36,7 +36,7 @@ TARGET_ACCURACY = 0.90
 TARGET_MEDIAN_MS = 2000
 AUDIO_TYPES = {'.webm': 'audio/webm', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4',
                '.mp4': 'audio/mp4', '.wav': 'audio/wav'}
-DETERMINISTIC = ('exact', 'slide', 'unsupported', 'ambiguous')
+DETERMINISTIC = ('exact', 'gesture', 'slide', 'unsupported', 'ambiguous')
 
 # ---------- scoring ----------
 WORDS = ('zero one two three four five six seven eight nine ten eleven twelve thirteen '
