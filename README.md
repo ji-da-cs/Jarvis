@@ -35,6 +35,29 @@ pinch empty space and drag sideways to scrub its exploded view. Tap the ring to
 browse Notes and Props. See the upstream gesture guide in
 `vendor/barehands/sample-notes/Getting Started/The Gestures.md`.
 
+### Try it: a 30-second voice example
+
+With the stage open, click the page, press **Space** once (the ring reads
+LISTENING), then say each line with a short pause:
+
+```text
+show fireball
+make it bigger
+rotate left
+explode it halfway
+put it back together
+Jarvis, what's on the stage?
+```
+
+Press **Space** again to stop. Word order and common synonyms are understood
+("left rotate", "slide it left", "explode it fully"), and ordinary talk is
+ignored, so you can present while it listens.
+
+- [instruction.md](instruction.md): the hands-on test checklist, with every
+  supported phrase and synonym, the phrases that must do nothing, and
+  troubleshooting.
+- [DEMO.md](DEMO.md): a five-minute spoken demo script for an audience.
+
 Drop your own `.glb` files or self-contained `.gltf` files into
 `vendor/barehands/media/models/`. glTF files with external buffers/textures must
 keep their companion files at the paths referenced by the model.
