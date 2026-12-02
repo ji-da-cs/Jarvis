@@ -607,7 +607,7 @@ function drawRing(sc) {
   // dark halo shadow keeps them readable over live video
   x.shadowColor = "rgba(2,10,10,0.9)"; x.shadowBlur = 7;
   x.fillStyle = `rgba(235,250,250,${0.94 + wp * 0.06})`;
-  const nm = (CFG.name || "ASSISTANT").toUpperCase();
+  const nm = (CFG.name || "JARVIS").toUpperCase();  // Jarvis: default name
   const fpx = nm.length <= 6 ? 27 : nm.length <= 9 ? 20 : 14;
   x.font = `700 ${fpx}px 'SF Mono', Menlo, monospace`;
   x.textAlign = "center"; x.textBaseline = "middle";

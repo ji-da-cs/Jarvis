@@ -62,7 +62,8 @@ HERE = Path(__file__).resolve().parent
 
 
 def load_config():
-    cfg = {"name": "Assistant", "port": 8794, "orbs": [],
+    # Jarvis: the ring defaults to JARVIS; barehands.json can still rename it.
+    cfg = {"name": "Jarvis", "port": 8794, "orbs": [],
            # Seconds before a non-idle ring state is treated as stale and
            # shown as idle. Only ever rescues a writer that died without
            # saying goodbye; see the note in /orb.
@@ -253,7 +254,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/config":
             # the page builds its ring name + orb bloom from this
-            self._json({"name": CONFIG.get("name", "Assistant"),
+            self._json({"name": CONFIG.get("name", "Jarvis"),
                         "orbs": [{"title": o.get("title", "?"),
                                   "kind": o.get("kind", "notes")}
                                  for o in CONFIG["orbs"]]})
