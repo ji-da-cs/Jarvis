@@ -1168,6 +1168,8 @@ function give(c) {
 }
 
 function applyCmds(cmds) {
+  // Jarvis: lets voice-client.js time speech end -> stage received the command.
+  if (cmds && cmds.length) dispatchEvent(new CustomEvent("jarvis:commands", { detail: cmds }));
   (cmds || []).forEach(c => {
     if (c.a === "clear") {
       items.forEach(killItem);          // scorched earth — ring included

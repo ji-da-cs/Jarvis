@@ -1,0 +1,36 @@
+{
+  "about": "Prompts read aloud on /voice/record to build the labelled command corpus. expect is the board direction the clip should queue; null means it must queue nothing; \"clarify\" means it must ask which file instead of guessing. kind: exact (deterministic router), slide (deterministic presentation phrase), paraphrase (needs --cloud-agent), unsupported, ambiguous. Add ambiguous prompts once two props share a word, for example gear-small.glb and gear-large.glb with {\"text\": \"show gear\", \"expect\": \"clarify\", \"kind\": \"ambiguous\"}.",
+  "prompts": [
+    {"id": "show-demo", "text": "show Demo assembly", "expect": "board:show Demo assembly", "kind": "exact"},
+    {"id": "hologram-demo", "text": "hologram Demo assembly", "expect": "board:hologram Demo assembly", "kind": "exact"},
+    {"id": "disassemble", "text": "disassemble", "expect": "board:disassemble", "kind": "exact"},
+    {"id": "assemble", "text": "assemble", "expect": "board:assemble", "kind": "exact"},
+    {"id": "hover", "text": "hover", "expect": "board:hover", "kind": "exact"},
+    {"id": "reset", "text": "reset", "expect": "board:reset", "kind": "exact"},
+    {"id": "clear", "text": "clear", "expect": "board:clear", "kind": "exact"},
+    {"id": "show-fireball", "text": "show fireball", "expect": "board:show fireball", "kind": "exact"},
+    {"id": "show-glass-hands", "text": "show glass hands", "expect": "board:show glass-hands", "kind": "exact"},
+
+    {"id": "start-deck", "text": "start the presentation", "expect": "board:slides", "kind": "slide"},
+    {"id": "next-slide", "text": "next slide", "expect": "board:slide next", "kind": "slide"},
+    {"id": "go-back", "text": "go back", "expect": "board:slide previous", "kind": "slide"},
+    {"id": "slide-two", "text": "go to slide two", "expect": "board:slide 2", "kind": "slide"},
+    {"id": "slide-four", "text": "can you go to slide four", "expect": "board:slide 4", "kind": "slide"},
+    {"id": "third-slide", "text": "go to the third slide", "expect": "board:slide 3", "kind": "slide"},
+    {"id": "first-slide", "text": "first slide", "expect": "board:slide first", "kind": "slide"},
+    {"id": "last-slide", "text": "last slide", "expect": "board:slide last", "kind": "slide"},
+    {"id": "hey-jarvis-next", "text": "hey Jarvis, next slide", "expect": "board:slide next", "kind": "slide"},
+    {"id": "end-deck", "text": "end the presentation", "expect": "board:slides off", "kind": "slide"},
+
+    {"id": "para-assemble", "text": "put it back together", "expect": "board:assemble", "kind": "paraphrase"},
+    {"id": "para-explode", "text": "take the model apart so I can see the pieces", "expect": "board:disassemble", "kind": "paraphrase"},
+    {"id": "para-show", "text": "bring up the demo model", "expect": "board:show Demo assembly", "kind": "paraphrase"},
+    {"id": "para-holo", "text": "make the demo assembly a hologram", "expect": "board:hologram Demo assembly", "kind": "paraphrase"},
+    {"id": "para-clear", "text": "clean everything off the stage", "expect": "board:clear", "kind": "paraphrase"},
+    {"id": "para-fire", "text": "can I see the fireball effect", "expect": "board:show fireball", "kind": "paraphrase"},
+
+    {"id": "none-weather", "text": "what's the weather like today", "expect": null, "kind": "unsupported"},
+    {"id": "none-delete", "text": "delete all my files", "expect": null, "kind": "unsupported"},
+    {"id": "none-thanks", "text": "thanks, that's all", "expect": null, "kind": "unsupported"}
+  ]
+}

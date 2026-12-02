@@ -25,7 +25,10 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | --- | --- |
 | `launch.py` | Entry point. Starts the Barehands server in-process and picks a voice mode. |
 | `cloud_voice.py` | Browser-mic mode: `/voice/*` endpoints, in-memory Whisper, deterministic phrase matching, optional tool-less Claude Agent SDK call. |
-| `web/voice-client.js` | Browser side of cloud voice: hold-Space recording, the **V** panel, status toast, speechSynthesis replies. |
+| `web/voice-client.js` | Browser side of cloud voice: hold-Space recording, the **V** panel, status toast, speechSynthesis replies, live-trial timing log. |
+| `web/record.html` | Corpus recorder served at `/voice/record`. Clips stay in the browser and download as a zip with `manifest.jsonl`. |
+| `bench/prompts.json` | Labelled prompts (text, expected direction, kind) for the recorder and `voice_bench.py`. `bench/recordings/` is gitignored. |
+| `tools/voice_bench.py` | Voice benchmark: `replay`, `sweep` (one server per Whisper model), `librispeech` (WER), `summary`. Stdlib only except `librispeech`. |
 | `vendor/backtalk/backtalk/board.py` | **The board adapter.** Turns `board:` directions into validated stage commands. Shared by every mode. |
 | `vendor/barehands/server.py` | Stage server: static files, the `/media` airlock, `/props`, `/state` heartbeat and `/cmd` queue. |
 | `vendor/barehands/stage.html` | The stage UI (about 3k lines). Loads `/slides.js` and `/voice-client.js` at the end. |
@@ -52,7 +55,8 @@ All modes serve the stage at `http://127.0.0.1:8794/stage.html` (change it with
     phrases work.
   - `--host 0.0.0.0` is for running behind an authenticated HTTPS proxy only. The
     server has no login.
-  - `--stt-model` selects the Whisper model (default `base.en`).
+  - `--stt-model` selects the Whisper model (default `base.en`), `--stt-beam`
+    the beam size (default 3), and `--stt-preload` loads it at startup.
   - `--log-voice` prints each transcript and its queued commands to the
     terminal (never to a file). Use it to tell a misheard phrase from a stage bug.
   - `--claude-model` selects the agent model (default `claude-sonnet-5-5`). It
@@ -88,7 +92,14 @@ open stage tab ── POST /state heartbeat ┘  returns up to 8 queued commands
 - In native mode, Backtalk's `signals.direction()` dispatches tags at the moment
   the sentence carrying them starts playing, so visuals land on the spoken word.
 - In cloud mode, `CloudVoice.turn()` validates *every* tag before enqueuing *any*
-  of them, then strips the tags from the reply text.
+  of them, then strips the tags from the reply text. It returns the queued
+  `commands`, the `route` (`slide`, `direct` or `agent`) and a `timing` dict
+  (decode, model load, transcribe, route, validate, `server_ms`, `cold`). Failed
+  turns return the transcript and timing alongside the error, so the benchmark
+  can still score speech recognition. `load_whisper`/`run_whisper` are the single
+  Whisper configuration shared by live use and `voice_bench.py librispeech`.
+- `stage.html` fires a `jarvis:commands` event when a heartbeat delivers
+  commands; `voice-client.js` uses it to time speech end → stage received.
 
 ### Board vocabulary
 
@@ -98,7 +109,9 @@ open stage tab ── POST /state heartbeat ┘  returns up to 8 queued commands
 `slide next|previous|first|last|N`.
 
 `find_media` matches by path, path without extension, or stem, then falls back
-to substring. It must match **exactly one** file; anything else raises an error.
+to substring, treating spaces, hyphens and underscores alike. It must match
+**exactly one** file; several matches raise an error that lists them and asks for
+the full name (the benchmark scores this as `clarify`).
 
 The vocabulary is written in four places. Keep them in sync when you add or
 rename a verb:
@@ -147,12 +160,19 @@ on). Everything else goes to the agent, or returns a 503 when agent mode is off.
 python3 -m unittest discover -s tests -v
 ```
 
-The suites start a real ephemeral Barehands server and need no network, camera
-or microphone. Two tests skip unless the cloud dependencies are installed
+`tests/test_voice_bench.py` replays every deterministic prompt in
+`bench/prompts.json` through the router, so a prompt or router change that
+breaks one fails the suite. The suites start a real ephemeral Barehands server and need no network, camera
+or microphone. One test skips unless the cloud dependencies are installed
 (`tests/fixtures/browser-mic.webm` is a synthetic recording used to check
 decoding). The suite does not simulate hands, authenticate Claude or render the
 page. For a live check, start the launcher and run
 `python3 tools/browser_smoke.py --browser /path/to/chromium`.
+
+For an end-to-end speech check without a microphone, generate WAV clips with
+macOS `say -o clip.wav --data-format=LEI16@16000 "next slide"`, write a
+`manifest.jsonl` like the recorder's, and run `tools/voice_bench.py sweep`.
+Synthetic speech checks the plumbing; accuracy claims need real speakers.
 
 For manual checks without voice, run `python3 tools/board.py models`, then
 `python3 tools/board.py 'show Demo assembly'`, then `python3 tools/board.py state`.

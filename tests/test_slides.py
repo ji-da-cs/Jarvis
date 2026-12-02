@@ -40,6 +40,8 @@ class SpokenSlideTests(unittest.TestCase):
             'Open slides progress update': 'board:slides progress update',
             'Present progress update': 'board:slides progress update',
             'End the presentation': 'board:slides off',
+            # Whisper's clipped "end" (heard live in a voice run).
+            'And the presentation.': 'board:slides off',
             'Close slides': 'board:slides off',
             'Go to the second slide.': 'board:slide 2',
             'Can you go to slide two?': 'board:slide 2',

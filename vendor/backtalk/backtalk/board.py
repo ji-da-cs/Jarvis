@@ -5,6 +5,7 @@ Only board: tags opt in. No shell, file writes, or arbitrary URLs are exposed.
 Failures are reported to stderr without interrupting speech playback.
 """
 import json
+import re
 import sys
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
@@ -46,14 +47,23 @@ def find_media(target, base, suffixes=None):
     paths = list(media_paths(request(base, '/props')))
     if suffixes:
         paths = [p for p in paths if PurePosixPath(p).suffix.lower() in suffixes]
-    key = target.casefold()
+    # Jarvis: speech has no punctuation, so "glass hands" must find glass-hands.png.
+    def norm(text):
+        return ' '.join(re.split(r'[\s_-]+', text.casefold())).strip()
+    key = norm(target)
     # Exact match on path, path without extension, or file stem; else substring.
-    exact = [p for p in paths if key in (p.casefold(), str(PurePosixPath(p).with_suffix('')).casefold(),
-                                         PurePosixPath(p).stem.casefold())]
-    matches = exact or [p for p in paths if key in p.casefold()]
+    exact = [p for p in paths if key in (norm(p), norm(str(PurePosixPath(p).with_suffix(''))),
+                                         norm(PurePosixPath(p).stem))]
+    matches = exact or [p for p in paths if key in norm(p)]
     if len(matches) != 1:
         kind = 'slide deck' if suffixes == (DECK_SUFFIX,) else 'media file'
-        raise ValueError(f'Name must match exactly one {kind}: {target}')
+        if not matches:
+            raise ValueError(f'No {kind} named "{target}".')
+        # Jarvis: ask which one instead of guessing, since one misheard word
+        # could otherwise load the wrong prop.
+        names = sorted({PurePosixPath(p).stem for p in matches})
+        listed = ', '.join(names[:3]) + (f' and {len(names) - 3} more' if len(names) > 3 else '')
+        raise ValueError(f'"{target}" matches {len(matches)} {kind}s: {listed}. Say the full name.')
     return matches[0]
 
 

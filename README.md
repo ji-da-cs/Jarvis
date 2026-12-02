@@ -134,6 +134,83 @@ separately. The ring shows server processing, not browser speech playback.
 The native Backtalk mode below remains available for a persistent agent session
 with its original tools and spoken permission checks.
 
+## Measure the voice pipeline
+
+The voice layer measures itself against the project targets: at least **90%
+command accuracy**, and a median under **2 seconds** from speech end to command
+queued. Every voice turn returns the queued commands and a timing breakdown:
+decode, model load, transcribe, route, validate, and `server_ms` from request
+received to queued. It also says whether the turn was **cold**, meaning it
+loaded Whisper. `--log-voice` prints the same figures in the terminal.
+
+Speed and accuracy settings:
+
+| Flag | Effect |
+| --- | --- |
+| `--stt-model tiny.en` · `base.en` · `small.en` | Whisper size (default `base.en`) |
+| `--stt-beam N` | Beam size 1–10 (default 3; 1 is greedy and fastest) |
+| `--stt-preload` | Load Whisper at startup so the first command is not cold |
+
+**1. Record a corpus.** With the launcher running, open
+`http://127.0.0.1:8794/voice/record`. Enter a speaker ID and a noise condition.
+Hold Space while reading each prompt, then download the zip. The recorder uses
+the same microphone settings as the stage, and the clips never leave the
+browser until you download them. Unzip each download into its own folder, for
+example `unzip jarvis-corpus-2026-12-02.zip -d bench/recordings/jarvis-corpus-2026-12-02`.
+`bench/recordings/` is git-ignored because these are real voices; share them
+on purpose. The prompts live in `bench/prompts.json`: exact
+commands, slide phrases, paraphrases, phrases that must do nothing, and
+ambiguous names that must ask for clarification.
+
+**2. Replay it.** Each command below writes JSON-lines results to
+`.runtime/bench/` and prints a summary:
+
+```sh
+# Routing alone: reference transcripts, no speech recognition involved
+python3 tools/voice_bench.py replay bench/prompts.json --text
+# Your clips through the running launcher
+python3 tools/voice_bench.py replay bench/recordings/jarvis-corpus-2026-12-02
+# Compare Whisper sizes: one fresh server per model, run 1 is cold, later runs warm
+python3 tools/voice_bench.py sweep bench/recordings/jarvis-corpus-2026-12-02 \
+  --models tiny.en,base.en,small.en --repeat 3
+python3 tools/voice_bench.py sweep … --models base.en --preload --beam 1
+```
+
+The summary gives:
+
+- command accuracy, overall and by prompt kind;
+- word error rate (WER) on your commands;
+- outcomes: missed commands, wrong action, wrong target, false triggers;
+- warm and cold latency, median and p95;
+- the median of each server stage;
+- the trials that failed, with what was heard.
+
+**3. General WER on LibriSpeech.** Download and extract
+[test-clean](https://www.openslr.org/12) (346 MB), then run:
+
+```sh
+.venv/bin/python tools/voice_bench.py librispeech LibriSpeech/test-clean --models tiny.en,base.en --limit 300
+```
+
+WER is computed after lowercasing, removing punctuation and spelling out
+numbers up to twenty. Larger numbers written as digits still count as errors.
+
+**Live trials.** In the stage, press **V** after a session and click **Download
+trial log**. Each trial records:
+
+- what was heard and the commands it produced;
+- the server timing;
+- the time from releasing Space to the reply;
+- the time from releasing Space to the stage receiving the command.
+
+Replay counts speech end as the moment the upload starts, because the clip is
+already complete. Live trials count it as the moment capture stops.
+
+A name that matches several files is not guessed. The reply lists the matches,
+for example "gear" matches 2 media files: gear-large, gear-small. Say the full
+name. Spoken names also ignore hyphens and underscores, so "show glass hands"
+finds `misc/glass-hands.png`.
+
 ## Native voice agent (local desktop)
 
 Run this on your **local computer**: Backtalk opens the microphone, speakers,

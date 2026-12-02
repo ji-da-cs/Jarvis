@@ -13,7 +13,7 @@ import sys
 import threading
 from http.server import ThreadingHTTPServer
 
-from cloud_voice import DEFAULT_AGENT_MODEL, DEFAULT_STT_MODEL
+from cloud_voice import DEFAULT_AGENT_MODEL, DEFAULT_BEAM, DEFAULT_STT_MODEL
 
 ROOT = Path(__file__).resolve().parent
 BARE = ROOT / 'vendor' / 'barehands'
@@ -121,6 +121,10 @@ def parse_args(argv=None):
     parser.add_argument('--cloud-agent', action='store_true', help='Enable Claude conversation for browser voice')
     parser.add_argument('--stt-model', default=DEFAULT_STT_MODEL,
                         help='Whisper model name (tiny.en, base.en, small.en, medium.en) or local model directory')
+    parser.add_argument('--stt-beam', type=int, default=DEFAULT_BEAM,
+                        help='Whisper beam size, 1 (greedy, fastest) to 10')
+    parser.add_argument('--stt-preload', action='store_true',
+                        help='Load the Whisper model at startup so the first command is not cold')
     parser.add_argument('--claude-model', default=DEFAULT_AGENT_MODEL,
                         help='Full Claude model id for --cloud-agent replies (not an alias like "sonnet")')
     parser.add_argument('--log-voice', action='store_true',
@@ -128,6 +132,8 @@ def parse_args(argv=None):
     args = parser.parse_args(argv)
     if args.cloud_agent and (args.voice or args.motion_only):
         parser.error('--cloud-agent requires browser microphone mode')
+    if not 1 <= args.stt_beam <= 10:
+        parser.error('--stt-beam must be between 1 and 10')
     if not re.fullmatch(r'claude-[a-z0-9.-]+', args.claude_model) or \
             args.claude_model.count('-') < 2:
         parser.error('--claude-model needs a full model id such as claude-sonnet-5-5')
@@ -144,12 +150,13 @@ def main():
             print(f'Microphone dependency setup failed: {error}. Check network access and Python venv support, then rerun launch.py.', file=sys.stderr)
             return 1
     if args.voice:
-        if not shutil.which('uv'):
-            parser.error('Install uv, then run: uv sync --project vendor/backtalk')
-        if not shutil.which('claude'):
-            parser.error('Install Claude Code and sign in on this computer first')
-        if not (BACK / '.venv').is_dir():
-            parser.error('Install voice dependencies: uv sync --project vendor/backtalk')
+        missing = ('Install uv, then run: uv sync --project vendor/backtalk' if not shutil.which('uv') else
+                   'Install Claude Code and sign in on this computer first' if not shutil.which('claude') else
+                   'Install voice dependencies: uv sync --project vendor/backtalk'
+                   if not (BACK / '.venv').is_dir() else None)
+        if missing:
+            print(f'launch.py: {missing}', file=sys.stderr)
+            return 2
     spec = importlib.util.spec_from_file_location('barehands_server', BARE / 'server.py')
     stage = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(stage)
@@ -159,7 +166,8 @@ def main():
         sys.path.insert(0, str(BACK))
         from cloud_voice import CloudVoice, handler_for
         cloud = CloudVoice(stage, args.port, model=args.stt_model, agent=args.cloud_agent,
-                           agent_model=args.claude_model, log=args.log_voice)
+                           agent_model=args.claude_model, log=args.log_voice,
+                           beam_size=args.stt_beam)
         handler = handler_for(stage, cloud)
     try:
         server = StageServer((args.host, args.port), handler)
@@ -175,8 +183,10 @@ def main():
     print('Open in Chrome and allow the camera. Ctrl-C stops this launcher.', flush=True)
     if args.cloud_voice:
         print('Microphone controls ready: hold Space on the same page to talk (V shows the panel). HTTPS is required for remote access.', flush=True)
-        print(f'Speech model: {args.stt_model}' + (f' · Claude model: {args.claude_model}'
+        print(f'Speech model: {args.stt_model} (beam {args.stt_beam})' + (f' · Claude model: {args.claude_model}'
               if args.cloud_agent else ''), flush=True)
+        if args.stt_preload:
+            cloud.preload()
     voice = None
     try:
         if args.voice:

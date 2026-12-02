@@ -14,6 +14,7 @@ from http.server import ThreadingHTTPServer
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'vendor/backtalk'))
+import cloud_voice
 from cloud_voice import CloudVoice, handler_for, MAX_AUDIO
 
 spec = importlib.util.spec_from_file_location('voice_stage', ROOT / 'vendor/barehands/server.py')
@@ -53,21 +54,36 @@ class CloudVoiceTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec('faster_whisper'), 'Install requirements-cloud.txt for the real audio decoder check')
     def test_actual_browser_webm_decodes_without_audio_hardware(self):
+        seen = {}
+
         class Recognizer:
             def transcribe(self, pcm, **kwargs):
                 if len(pcm) < 1000:
                     raise AssertionError('Recording did not decode into PCM audio')
+                seen.update(kwargs)
                 return [SimpleNamespace(text='disassemble')], None
+        timing = {}
         with patch.object(self.voice, 'model', Recognizer()):
-            text = self.voice.transcribe((ROOT / 'tests/fixtures/browser-mic.webm').read_bytes())
+            text = self.voice.transcribe((ROOT / 'tests/fixtures/browser-mic.webm').read_bytes(), timing)
         self.assertEqual(text, 'disassemble')
+        self.assertEqual((seen['beam_size'], seen['vad_filter']), (3, True))
+        # A loaded model is a warm turn; every stage is timed.
+        self.assertFalse(timing['cold'])
+        self.assertGreater(timing['audio_s'], 0)
+        for key in ('decode_ms', 'model_load_ms', 'transcribe_ms'):
+            self.assertGreaterEqual(timing[key], 0)
 
     def test_uploaded_audio_reaches_transcriber_and_board(self):
         with patch.object(self.voice, 'transcribe', return_value='show Demo assembly') as transcribe:
             code, result = self.post('/voice/audio', b'recorded-audio', 'audio/webm;codecs=opus')
         self.assertEqual(code, 200)
-        transcribe.assert_called_once_with(b'recorded-audio')
+        self.assertEqual(transcribe.call_args.args[0], b'recorded-audio')
         self.assertEqual(result['transcript'], 'show Demo assembly')
+        # The benchmark scores the queued commands and the per-stage timing.
+        self.assertEqual(result['route'], 'direct')
+        self.assertEqual(result['commands'], stage._CMDS)
+        self.assertEqual((result['timing']['stt_model'], result['timing']['beam_size']), ('base.en', 3))
+        self.assertGreaterEqual(result['timing']['server_ms'], result['timing']['route_ms'])
         self.assertNotIn('<<', result['reply'])
         self.assertEqual(stage._CMDS[0]['src'], '/media/models/Demo assembly.gltf')
         self.assertEqual((stage.HERE / 'state/state').read_text(), 'idle')
@@ -79,6 +95,38 @@ class CloudVoiceTests(unittest.TestCase):
         code, _ = self.post('/voice/text', b'{"text":"show absent-model"}')
         self.assertEqual(code, 400)
         self.assertEqual(stage._CMDS, [])
+
+    def test_failed_turn_still_reports_transcript_and_timing(self):
+        with patch.object(self.voice, 'transcribe', return_value='show absent-model'):
+            code, result = self.post('/voice/audio', b'recorded-audio', 'audio/webm')
+        self.assertEqual(code, 400)
+        self.assertEqual(result['transcript'], 'show absent-model')
+        self.assertIn('No media file named', result['error'])
+        self.assertIn('server_ms', result['timing'])
+        self.assertEqual(stage._CMDS, [])
+
+    def test_spoken_names_match_hyphenated_files(self):
+        code, result = self.post('/voice/text', b'{"text":"show glass hands"}')
+        self.assertEqual(code, 200)
+        self.assertEqual(result['commands'][0]['src'], '/media/misc/glass-hands.png')
+
+    def test_preload_loads_the_model_once_in_the_background(self):
+        calls = []
+        voice = CloudVoice(stage, 0, beam_size=1)
+        with patch.object(cloud_voice, 'load_whisper', side_effect=lambda name: calls.append(name) or object()):
+            voice.preload().join(5)
+            voice.load_model()
+        self.assertEqual(calls, ['base.en'])
+        self.assertIsNotNone(voice.model)
+
+    def test_recorder_page_and_prompts_are_served(self):
+        with urlopen(self.base + '/voice/record', timeout=5) as response:
+            self.assertIn('text/html', response.headers['Content-Type'])
+            self.assertIn(b'Jarvis corpus recorder', response.read())
+        with urlopen(self.base + '/voice/prompts.json', timeout=5) as response:
+            self.assertTrue(json.load(response)['prompts'])
+        with self.assertRaises(HTTPError):
+            urlopen(self.base + '/voice/../cloud_voice.py', timeout=5)
 
     def test_no_agent_fallback_is_explicit(self):
         code, result = self.post('/voice/text', b'{"text":"Explain the model"}')
@@ -140,6 +188,7 @@ class CloudVoiceTests(unittest.TestCase):
             status = json.load(response)
         # Agent mode is off on the shared server, so no Claude model is advertised.
         self.assertEqual((status['stt_model'], status['agent_model']), ('base.en', None))
+        self.assertEqual(status['beam_size'], 3)
 
     def test_bad_agent_actions_do_not_partially_execute(self):
         with patch.object(self.voice, 'answer', return_value='<<board:disassemble>><<board:show missing>>Here.'):

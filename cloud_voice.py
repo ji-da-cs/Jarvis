@@ -9,7 +9,9 @@ import io
 import json
 from pathlib import Path
 import re
+import sys
 import threading
+import time
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
@@ -21,6 +23,8 @@ DEFAULT_STT_MODEL = 'base.en'
 # Full model id on purpose: an alias like "sonnet" can resolve to an older
 # model through the SDK's bundled CLI. The fast tier keeps spoken replies quick.
 DEFAULT_AGENT_MODEL = 'claude-sonnet-5-5'
+# Beam 3 is the configuration the progress report benchmarks; 1 is greedy.
+DEFAULT_BEAM = 3
 TAGS = re.compile(r'<<([^<>]{1,80})>>')
 NUMBERS = {w: i for i, w in enumerate(
     'zero one two three four five six seven eight nine ten eleven twelve thirteen '
@@ -60,7 +64,8 @@ def spoken_slide(phrase):
     # Polite openers: "can you go to slide two", "please next slide", "let's ..."
     words = re.sub(r"^(?:(?:can|could|would|will) you |please |let'?s )+", '', words)
     words = re.sub(r'^goto ', 'go to ', words)
-    if re.fullmatch(rf'(?:end|stop|close|exit|quit|hide)(?: the)? {DECK_WORDS}', words):
+    # Whisper often hears a clipped "end the presentation" as "and the presentation".
+    if re.fullmatch(rf'(?:end|and|stop|close|exit|quit|hide)(?: the)? {DECK_WORDS}', words):
         return 'board:slides off'
     match = re.fullmatch(
         rf'(?:start|begin|open|launch|show)(?: the| my| our)? {DECK_WORDS}(?: (?:for |called |named )?(.+))?'
@@ -89,11 +94,37 @@ class VoiceError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+        # Transcript and timing of the failed turn, so a benchmark can still
+        # score speech recognition when routing or validation fails.
+        self.detail = {}
+
+
+def ms_since(start):
+    return round((time.perf_counter() - start) * 1000, 1)
+
+
+def load_whisper(name):
+    """The one Whisper configuration used live and in benchmarks."""
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError as error:
+        raise VoiceError('Install requirements-cloud.txt in the server Python environment.', 503) from error
+    try:
+        return WhisperModel(name, device='cpu', compute_type='int8',
+                            download_root=str(ROOT / '.runtime' / 'models'), cpu_threads=2)
+    except Exception as error:
+        raise VoiceError('Speech model unavailable. Check the server model cache and Hugging Face network access.', 503) from error
+
+
+def run_whisper(model, pcm, beam_size=DEFAULT_BEAM):
+    # Segments are lazy: transcription happens while they are joined.
+    segments, _ = model.transcribe(pcm, language='en', beam_size=beam_size, vad_filter=True)
+    return ' '.join(segment.text.strip() for segment in segments).strip()
 
 
 class CloudVoice:
     def __init__(self, stage, port, model=DEFAULT_STT_MODEL, agent=False,
-                 agent_model=DEFAULT_AGENT_MODEL, log=False):
+                 agent_model=DEFAULT_AGENT_MODEL, log=False, beam_size=DEFAULT_BEAM):
         self.stage = stage
         # Print each transcript and its outcome to the launcher terminal
         # (never to a file) so a misheard phrase can be diagnosed.
@@ -102,43 +133,71 @@ class CloudVoice:
         self.model_name = model
         self.agent = agent
         self.agent_model = agent_model
+        self.beam_size = beam_size
         self.model = None
+        self.model_lock = threading.Lock()
         self.lock = threading.Lock()
+        self.route = None
 
     def state(self, value):
         (self.stage.HERE / 'state' / 'state').write_text(value)
 
-    def trace(self, heard, outcome):
+    def trace(self, heard, outcome, timing=None):
         if self.log:
-            print(f'[voice] heard {heard!r} -> {outcome}', flush=True)
+            spent = ''
+            if timing and 'server_ms' in timing:
+                spent = f" ({timing['server_ms']:.0f} ms" + (
+                    f", transcribe {timing['transcribe_ms']:.0f} ms" if 'transcribe_ms' in timing else '') + \
+                    (', cold' if timing.get('cold') else '') + ')'
+            print(f'[voice] heard {heard!r} -> {outcome}{spent}', flush=True)
+
+    def load_model(self):
+        with self.model_lock:
+            if self.model is None:
+                self.model = load_whisper(self.model_name)
+
+    def preload(self):
+        """Load Whisper in the background so the first command is not cold."""
+        def run():
+            start = time.perf_counter()
+            try:
+                self.load_model()
+                print(f'Speech model {self.model_name} loaded in {ms_since(start) / 1000:.1f} s', flush=True)
+            except VoiceError as error:
+                print(f'Speech model preload failed: {error}', file=sys.stderr, flush=True)
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread
 
     def has_deck(self):
         from backtalk.board import DECK_SUFFIX, media_paths, request
         return any(p.lower().endswith(DECK_SUFFIX)
                    for p in media_paths(request(self.base, '/props')))
 
-    def transcribe(self, audio):
+    def transcribe(self, audio, timing=None):
+        """Audio bytes -> text. Fills timing with decode, load and transcribe ms."""
+        timing = {} if timing is None else timing
         try:
-            from faster_whisper import WhisperModel
             from faster_whisper.audio import decode_audio
         except ImportError as error:
             raise VoiceError('Install requirements-cloud.txt in the server Python environment.', 503) from error
+        start = time.perf_counter()
         try:
             pcm = decode_audio(io.BytesIO(audio), sampling_rate=16000)
         except Exception as error:
             raise VoiceError('Cannot decode this recording. Try recording again.') from error
+        timing['decode_ms'] = ms_since(start)
+        timing['audio_s'] = round(len(pcm) / 16000, 2)
         if not len(pcm) or len(pcm) > MAX_SECONDS * 16000:
             raise VoiceError('Record between a moment and 30 seconds of speech.')
-        if self.model is None:
-            try:
-                self.model = WhisperModel(self.model_name, device='cpu', compute_type='int8',
-                                          download_root=str(ROOT / '.runtime' / 'models'),
-                                          cpu_threads=2)
-            except Exception as error:
-                raise VoiceError('Speech model unavailable. Check the server model cache and Hugging Face network access.', 503) from error
-        segments, _ = self.model.transcribe(pcm, language='en', beam_size=3,
-                                            vad_filter=True)
-        text = ' '.join(segment.text.strip() for segment in segments).strip()
+        # Cold = this turn loaded the model or waited for a preload to finish.
+        timing['cold'] = self.model is None
+        start = time.perf_counter()
+        self.load_model()
+        timing['model_load_ms'] = ms_since(start)
+        start = time.perf_counter()
+        text = run_whisper(self.model, pcm, self.beam_size)
+        timing['transcribe_ms'] = ms_since(start)
         if not text:
             raise VoiceError('No speech detected. Try again or type a command.')
         return text
@@ -192,6 +251,8 @@ class CloudVoice:
         # Exact board commands remain useful without an agent account.
         phrase = text.strip().rstrip('.!?').strip()
         slide = spoken_slide(phrase)
+        if slide:
+            self.route = 'slide'
         if slide and slide != 'board:slides off' and not self.has_deck():
             raise VoiceError(NO_DECK, 404)
         if slide:
@@ -204,45 +265,81 @@ class CloudVoice:
         if direct:
             verb, target = direct.groups()
             direction = 'board:' + verb.lower() + ((' ' + target) if target else '')
+            self.route = 'direct'
             return f'<<{direction}>>Board command queued: {verb.lower()}.'
         if not self.agent:
             raise VoiceError('Agent mode is off. Try “start the presentation”, “next slide”, “show Demo assembly”, or “disassemble”; start with --cloud-agent for conversation.', 503)
+        self.route = 'agent'
         return asyncio.run(asyncio.wait_for(self.ask_agent(text), timeout=90))
 
-    def turn(self, *, audio=None, text=None):
+    def turn(self, *, audio=None, text=None, received=None):
+        """One voice turn. received = perf_counter() when the request arrived.
+
+        The result carries per-stage timing so the benchmark and the live
+        trial log measure the same thing: request received -> commands queued.
+        """
         from backtalk.board import command
+        received = time.perf_counter() if received is None else received
+        timing = {}
         if not self.lock.acquire(blocking=False):
             raise VoiceError('A voice turn is already running. Please wait.', 409)
         try:
             self.state('thinking')
+            self.route = None
             if audio is not None:
-                text = self.transcribe(audio)
+                timing.update(stt_model=self.model_name, beam_size=self.beam_size)
+                text = self.transcribe(audio, timing)
             if not isinstance(text, str) or not text.strip() or len(text) > 4000:
                 raise VoiceError('Enter a command of up to 4000 characters.')
+            start = time.perf_counter()
             reply = self.answer(text.strip())
+            timing['route_ms'] = ms_since(start)
+            start = time.perf_counter()
             commands = []
             for tag in TAGS.findall(reply):
                 cmd = command(tag.strip(), self.base)
                 if cmd is not None:
                     commands.append(cmd)
+            timing['validate_ms'] = ms_since(start)
             # Validate every direction before enqueuing any of them.
             self.stage._CMDS.extend(commands)
-            self.trace(text, json.dumps(commands) if commands else 'no board command')
+            timing['server_ms'] = ms_since(received)
+            self.trace(text, json.dumps(commands) if commands else 'no board command', timing)
             return {'transcript': text.strip(), 'reply': TAGS.sub('', reply).strip(),
-                    'commands_queued': len(commands)}
+                    'commands_queued': len(commands), 'commands': commands,
+                    'route': self.route, 'timing': timing}
         except VoiceError as error:
-            self.trace(text, f'error: {error}')
+            self.fail(error, text, timing, received)
             raise
         except (ValueError, AssertionError) as error:
-            self.trace(text, f'error: {error}')
-            raise VoiceError(str(error)) from error
+            wrapped = VoiceError(str(error))
+            self.fail(wrapped, text, timing, received)
+            raise wrapped from error
         except TimeoutError as error:
-            raise VoiceError('The agent took too long. Please try again.', 504) from error
+            wrapped = VoiceError('The agent took too long. Please try again.', 504)
+            self.fail(wrapped, text, timing, received)
+            raise wrapped from error
         finally:
             try:
                 self.state('idle')
             finally:
                 self.lock.release()
+
+    def fail(self, error, text, timing, received):
+        timing['server_ms'] = ms_since(received)
+        error.detail = {'transcript': text.strip() if isinstance(text, str) else None,
+                        'route': self.route, 'timing': timing}
+        self.trace(text, f'error: {error}', timing)
+
+
+# Fixed files only; no path from the request reaches the filesystem.
+STATIC = {
+    '/voice-client.js': ('web/voice-client.js', 'text/javascript; charset=utf-8'),
+    # Corpus recorder for the benchmark. Clips are saved by the browser's
+    # own download, never uploaded or written by this server.
+    '/voice/record': ('web/record.html', 'text/html; charset=utf-8'),
+    '/voice/prompts.json': ('bench/prompts.json', 'application/json'),
+}
 
 
 def handler_for(stage, voice):
@@ -253,12 +350,16 @@ def handler_for(stage, voice):
                 self._json({'enabled': True, 'agent': voice.agent,
                             'agent_model': voice.agent_model if voice.agent else None,
                             'stt_model': voice.model_name,
+                            'beam_size': voice.beam_size,
+                            'model_loaded': voice.model is not None,
                             'max_seconds': MAX_SECONDS})
-            elif path == '/voice-client.js':
-                body = (ROOT / 'web' / 'voice-client.js').read_bytes()
+            elif path in STATIC:
+                name, kind = STATIC[path]
+                body = (ROOT / name).read_bytes()
                 self.send_response(200)
-                self.send_header('Content-Type', 'text/javascript; charset=utf-8')
+                self.send_header('Content-Type', kind)
                 self.send_header('Content-Length', str(len(body)))
+                self.send_header('Cache-Control', 'no-store')
                 self.end_headers()
                 self.wfile.write(body)
             else:
@@ -267,6 +368,7 @@ def handler_for(stage, voice):
         def do_POST(self):
             if self.path not in ('/voice/audio', '/voice/text'):
                 return super().do_POST()
+            received = time.perf_counter()
             try:
                 # Same-origin browser requests only; no permissive CORS.
                 origin = self.headers.get('Origin')
@@ -290,7 +392,7 @@ def handler_for(stage, voice):
                 if len(body) != size:
                     raise VoiceError('Incomplete upload.')
                 if self.path == '/voice/audio':
-                    result = voice.turn(audio=body)
+                    result = voice.turn(audio=body, received=received)
                 else:
                     try:
                         message = json.loads(body)
@@ -298,10 +400,10 @@ def handler_for(stage, voice):
                             raise ValueError()
                     except (ValueError, UnicodeDecodeError):
                         raise VoiceError('Expected a JSON object with text.')
-                    result = voice.turn(text=message.get('text'))
+                    result = voice.turn(text=message.get('text'), received=received)
                 self._json(result)
             except VoiceError as error:
-                self._json({'error': str(error)}, error.status)
+                self._json({'error': str(error), **error.detail}, error.status)
             except Exception:
                 self._json({'error': 'Voice processing failed. Check the server configuration.'}, 500)
     return Handler
