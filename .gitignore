@@ -4,3 +4,5 @@ __pycache__/
 .venv/
 
 voice.json
+# Voice recordings of real speakers: share them deliberately, not by accident.
+bench/recordings/

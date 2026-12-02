@@ -462,6 +462,13 @@ setInterval(async () => {
   } catch (e) {}
 }, 120);
 
+// Jarvis: the in-page voice client drives the ring directly while it is
+// listening (state, live mic level, status word); null hands it back to /orb.
+window.jarvisRing = {
+  set(state, level = 0, label = null) { RING.local = state ? { state, level, label } : null; },
+  el: () => [...document.querySelectorAll(".ringcard")].find(e => e.isConnected && e.offsetWidth),
+};
+
 function ringAmp() {
   // the preserved aura pulse math: RMS+peak blend, auto-gain against a
   // rolling ceiling, contrast-expanded, fast attack / musical decay
@@ -518,15 +525,18 @@ function drawRing(sc) {
   // NO spin — the ring is still; ONE solid thick band + solid hot
   // rim; SPEAKING = the band pulses HOT WHITE on the live voice.
   // Core is CLEAR glass, wordmark + status sized to fill it.
-  const d = RING.data, st = d.state || "idle";
-  const amp = st === "speaking" ? ringAmp() : (RING.amp *= 0.9);
+  const d = RING.local ? { ...RING.data, ...RING.local } : RING.data, st = d.state || "idle";
+  // Jarvis: while listening the band breathes with the live microphone level.
+  const amp = st === "speaking" ? ringAmp()
+    : RING.local && st === "listening" ? (RING.amp += (Math.min(1, (d.level || 0) * 7) - RING.amp) * 0.45)
+    : (RING.amp *= 0.9);
   const t = Date.now() / 1000;          // wall clock: pages in sync
   const base = RING.COLS[st] || RING.COLS.idle;
   const tint = RING.MOODT[d.mood];
   const c = tint ? base.map((v, i) => Math.round(v * 0.35 + tint[i] * 0.65))
                  : base;
   // v4: SPEAKING = the band burns toward HOT WHITE on the live voice
-  const wp = st === "speaking" ? amp : 0;
+  const wp = st === "speaking" ? amp : RING.local && st === "listening" ? amp * 0.75 : 0;
   const bc = c.map((v, i) => Math.round(v + ([235, 250, 252][i] - v) * wp));
   const col = a => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
   const band = a => `rgba(${bc[0]},${bc[1]},${bc[2]},${a})`;
@@ -607,7 +617,7 @@ function drawRing(sc) {
   x.font = "600 14px 'SF Mono', Menlo, monospace";
   const status = { idle: "ACTIVE", listening: "LISTENING",
                    thinking: "THINKING", speaking: "SPEAKING" }[st];
-  x.fillText((status || "ACTIVE").split("").join(" "), 0, 28);
+  x.fillText((d.label || status || "ACTIVE").split("").join(" "), 0, 28);
   x.shadowBlur = 0; x.globalAlpha = 1;
   x.restore();
 }
@@ -1168,6 +1178,8 @@ function give(c) {
 }
 
 function applyCmds(cmds) {
+  // Jarvis: lets voice-client.js time speech end -> stage received the command.
+  if (cmds && cmds.length) dispatchEvent(new CustomEvent("jarvis:commands", { detail: cmds }));
   (cmds || []).forEach(c => {
     if (c.a === "clear") {
       items.forEach(killItem);          // scorched earth — ring included
@@ -1234,6 +1246,37 @@ function applyCmds(cmds) {
         t.flying = false; t.stretch = null;
         t.anim = { k: "yank", t: 0 };
         foley.yank();
+      }
+    } else if (c.a === "pose") {
+      // Jarvis: spoken versions of the hand gestures. Targets the named item,
+      // else the one in hand, else the last touched. Changes glide via c.tw.
+      const t = findItem(c.title);
+      if (t) {
+        lastTouchedId = t.id;
+        const tw = t.tw || (t.tw = {}), at = k => tw[k] ?? t[k] ?? (k === "scale" ? 1 : 0);
+        const clampR = v => t.type === "model" ? v : Math.max(-1.2, Math.min(1.2, v));
+        const q = Math.PI / 4, W = innerWidth, H = innerHeight;
+        if (c.op === "scale") {
+          tw.scale = c.dir === "reset" ? 1 : Math.min(12, Math.max(0.12, at("scale") * (c.dir === "up" ? 1.4 : 1 / 1.4)));
+        } else if (c.op === "rotate") {
+          // A spoken turn holds the new angle: the idle drift would blur it.
+          if (t.vspin !== 1.4) t.vspin = -0.12;
+          if (c.dir === "reset") { tw.rx = 0; tw.ry = 0; t.rvy = 0; }
+          else if (c.dir === "left" || c.dir === "right") tw.ry = clampR(at("ry") + (c.dir === "left" ? -q : q));
+          else if (c.dir === "around") tw.ry = clampR(at("ry") + Math.PI);
+          else tw.rx = Math.max(-1.2, Math.min(1.2, at("rx") + (c.dir === "up" ? -q : q)));
+        } else if (c.op === "spin") {
+          t.vspin = c.dir === "stop" ? -0.12 : 1.4;   // -0.12 cancels the idle turn
+        } else if (c.op === "move") {
+          if (c.dir === "center") { tw.x = W * 0.5; tw.y = H * 0.46; }
+          else if (c.dir === "left" || c.dir === "right")
+            tw.x = Math.max(W * 0.08, Math.min(W * 0.92, at("x") + (c.dir === "left" ? -0.18 : 0.18) * W));
+          else tw.y = Math.max(H * 0.1, Math.min(H * 0.88, at("y") + (c.dir === "up" ? -0.16 : 0.16) * H));
+        } else if (c.op === "spread" && t.type === "model") {
+          tw.ex = Math.max(0, Math.min(1, +c.amount || 0));
+        } else if (c.op === "remove") {
+          t.tw = null; killItem(t);
+        }
       }
     } else if (c.a === "hover") {
       const t = findItem(c.title);
@@ -2043,6 +2086,20 @@ function physics(dt) {
         setTimeout(() => c.el.remove(), 300);
       }
     }
+    // Jarvis: glide toward spoken pose targets; a hand grab takes over at once.
+    if (c.tw) {
+      if (c.grabbedBy.length) c.tw = null;
+      else {
+        const k = 1 - Math.pow(0.004, dt);
+        let done = true;
+        for (const p in c.tw) {
+          const cur = c[p] ?? (p === "scale" ? 1 : 0), d = c.tw[p] - cur;
+          if (Math.abs(d) > (p === "x" || p === "y" ? 0.5 : 0.004)) { c[p] = cur + d * k; done = false; }
+          else c[p] = c.tw[p];
+        }
+        if (done) c.tw = null;
+      }
+    }
     if (c.type === "model" && !(c.grabbedBy.length &&
         (c.mode === "rotate" || c.mode === "stretch"))) {
       // Build 1: spin momentum decays toward the stately idle turn —
@@ -2050,7 +2107,7 @@ function physics(dt) {
       // idle pauses during the gimbal grip too — it was creeping the
       // yaw while Jared held a precise two-hand pose.)
       c.rvy = (c.rvy || 0) * Math.pow(0.15, dt);
-      c.ry = (c.ry || 0) + ((c.rvy || 0) + 0.12) * dt;
+      c.ry = (c.ry || 0) + ((c.rvy || 0) + 0.12 + (c.vspin || 0)) * dt;  // Jarvis: + spoken spin
     }
     c.el.style.setProperty("--ch", c.hch || 0);   // hover charge glow
     const w = c.el.offsetWidth, h = c.el.offsetHeight;

@@ -5,6 +5,7 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,9 +13,13 @@ import sys
 import threading
 from http.server import ThreadingHTTPServer
 
+from cloud_voice import DEFAULT_AGENT_MODEL, DEFAULT_BEAM, DEFAULT_STT_MODEL
+
 ROOT = Path(__file__).resolve().parent
 BARE = ROOT / 'vendor' / 'barehands'
 BACK = ROOT / 'vendor' / 'backtalk'
+# Native Backtalk ships older model ids; voice.json still overrides these.
+NATIVE_DEEP_MODEL = 'claude-opus-5-5'
 
 BOARD_DISCIPLINE = '''You share a live 3D stage controlled by the user's hands.
 For requested board actions, put one of these silent tags BEFORE a spoken
@@ -25,8 +30,13 @@ sentence: <<board:show Demo assembly>>, <<board:hologram Demo assembly>>,
 disassemble/assemble/hover optionally accept a title. PDF slide decks in
 media/slides present full screen: <<board:slides>> (or <<board:slides NAME>>),
 <<board:slide next>>, <<board:slide previous>>, <<board:slide first>>,
-<<board:slide last>>, <<board:slide N>>, and <<board:slides off>>. Never invent
-other tags.
+<<board:slide last>>, <<board:slide N>>, and <<board:slides off>>. Spoken
+versions of the hand gestures act on NAME (an item on the stage) or the item
+last touched: <<board:scale up|down|reset NAME>>,
+<<board:rotate left|right|up|down|around|reset NAME>>, <<board:spin NAME>>,
+<<board:spin stop>>, <<board:move left|right|up|down|center NAME>>,
+<<board:spread PERCENT NAME>> (explode partway, 0-100) and <<board:remove NAME>>.
+Never invent other tags.
 Tags execute when their accompanying sentence starts playing. Always include a
 spoken sentence after a tag. Board actions only affect this local visual stage.
 For available models and props read vendor/barehands/media or GET /props at board_url.
@@ -55,6 +65,8 @@ def prepare_config(port):
     cfg['discipline_append'] = (cfg.get('discipline_append', '') + '\n' +
                                 BOARD_DISCIPLINE).replace('at board_url',
                                 f'at http://127.0.0.1:{port}')
+    cfg.setdefault('model', DEFAULT_AGENT_MODEL)
+    cfg.setdefault('deep_model', NATIVE_DEEP_MODEL)
     cfg.setdefault('permission_mode', 'ask')
     cfg.setdefault('greeting', 'Motion and voice online. Hold {ptt_key} to talk.')
     path = runtime / 'backtalk.json'
@@ -112,10 +124,24 @@ def parse_args(argv=None):
     parser.add_argument('--port', type=int, default=8794)
     parser.add_argument('--host', default='127.0.0.1', help='Use 0.0.0.0 behind an authenticated HTTPS proxy')
     parser.add_argument('--cloud-agent', action='store_true', help='Enable Claude conversation for browser voice')
-    parser.add_argument('--stt-model', default='tiny.en', help='Whisper model name or local model directory')
+    parser.add_argument('--stt-model', default=DEFAULT_STT_MODEL,
+                        help='Whisper model name (tiny.en, base.en, small.en, medium.en) or local model directory')
+    parser.add_argument('--stt-beam', type=int, default=DEFAULT_BEAM,
+                        help='Whisper beam size, 1 (greedy, fastest) to 10')
+    parser.add_argument('--stt-preload', action='store_true',
+                        help='Load the Whisper model at startup so the first command is not cold')
+    parser.add_argument('--claude-model', default=DEFAULT_AGENT_MODEL,
+                        help='Full Claude model id for --cloud-agent replies (not an alias like "sonnet")')
+    parser.add_argument('--log-voice', action='store_true',
+                        help='Print each transcript and its board commands to this terminal')
     args = parser.parse_args(argv)
     if args.cloud_agent and (args.voice or args.motion_only):
         parser.error('--cloud-agent requires browser microphone mode')
+    if not 1 <= args.stt_beam <= 10:
+        parser.error('--stt-beam must be between 1 and 10')
+    if not re.fullmatch(r'claude-[a-z0-9.-]+', args.claude_model) or \
+            args.claude_model.count('-') < 2:
+        parser.error('--claude-model needs a full model id such as claude-sonnet-5-5')
     args.cloud_voice = not args.voice and not args.motion_only
     return args
 
@@ -129,12 +155,13 @@ def main():
             print(f'Microphone dependency setup failed: {error}. Check network access and Python venv support, then rerun launch.py.', file=sys.stderr)
             return 1
     if args.voice:
-        if not shutil.which('uv'):
-            parser.error('Install uv, then run: uv sync --project vendor/backtalk')
-        if not shutil.which('claude'):
-            parser.error('Install Claude Code and sign in on this computer first')
-        if not (BACK / '.venv').is_dir():
-            parser.error('Install voice dependencies: uv sync --project vendor/backtalk')
+        missing = ('Install uv, then run: uv sync --project vendor/backtalk' if not shutil.which('uv') else
+                   'Install Claude Code and sign in on this computer first' if not shutil.which('claude') else
+                   'Install voice dependencies: uv sync --project vendor/backtalk'
+                   if not (BACK / '.venv').is_dir() else None)
+        if missing:
+            print(f'launch.py: {missing}', file=sys.stderr)
+            return 2
     spec = importlib.util.spec_from_file_location('barehands_server', BARE / 'server.py')
     stage = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(stage)
@@ -143,7 +170,9 @@ def main():
     if args.cloud_voice:
         sys.path.insert(0, str(BACK))
         from cloud_voice import CloudVoice, handler_for
-        cloud = CloudVoice(stage, args.port, model=args.stt_model, agent=args.cloud_agent)
+        cloud = CloudVoice(stage, args.port, model=args.stt_model, agent=args.cloud_agent,
+                           agent_model=args.claude_model, log=args.log_voice,
+                           beam_size=args.stt_beam)
         handler = handler_for(stage, cloud)
     try:
         server = StageServer((args.host, args.port), handler)
@@ -159,6 +188,10 @@ def main():
     print('Open in Chrome and allow the camera. Ctrl-C stops this launcher.', flush=True)
     if args.cloud_voice:
         print('Microphone controls ready: hold Space on the same page to talk (V shows the panel). HTTPS is required for remote access.', flush=True)
+        print(f'Speech model: {args.stt_model} (beam {args.stt_beam})' + (f' · Claude model: {args.claude_model}'
+              if args.cloud_agent else ''), flush=True)
+        if args.stt_preload:
+            cloud.preload()
     voice = None
     try:
         if args.voice:

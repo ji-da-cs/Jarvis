@@ -136,10 +136,16 @@
     setTimeout(() => { if (!document.body.classList.contains("slides-on")) badge.hidden = true; }, 1600);
   }
 
-  function go(to) {
+  async function go(to) {
     if (!deck || !document.body.classList.contains("slides-on")) {
-      say("no presentation open: say “start the presentation” or press S", 3000);
-      return;
+      // Jarvis: "go to slide 3" with nothing showing opens the deck first
+      // (the last one used, else the first PDF in the airlock), then jumps.
+      const src = deck ? deck.src : await firstDeck().then(
+        p => p && "/media/" + p.split("/").map(encodeURIComponent).join("/")).catch(() => null);
+      if (!src) return say("no PDF in media/slides yet", 3000);
+      await open(src, deck && deck.src === src ? deck.title : undefined);
+      if (!deck || !document.body.classList.contains("slides-on")) return;
+      if (to === "next" || to === "prev" || to === "first") return;   // opened on slide 1
     }
     const n = to === "next" ? page + 1 : to === "prev" ? page - 1
             : to === "first" ? 1 : to === "last" ? deck.pages : Number(to);

@@ -126,8 +126,13 @@ _STATE = b"{}"          # latest scene state: tracker POSTs, render GETs
 _CMDS = []              # queued board commands (your AI -> tracker)
 _ALLOWED = ("add_img", "add_card", "clear", "reset", "hand", "give",
             "yank", "hover", "scroll_note", "widget", "explode", "assemble",
-            "present", "slides")
+            "present", "slides", "pose")
 _SLIDE_OPS = ("open", "go", "close")
+# Jarvis: spoken gesture verbs -> the directions each one accepts.
+_POSE_OPS = {"scale": ("up", "down", "reset"),
+             "rotate": ("left", "right", "up", "down", "around", "reset"),
+             "spin": ("start", "stop"), "move": ("left", "right", "up", "down", "center"),
+             "spread": (None,), "remove": (None,)}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -155,7 +160,8 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         # no-store on the page itself so a plain reload always serves
         # current code (Chrome happily caches through reloads otherwise)
-        if self.path.split("?")[0].endswith("stage.html"):
+        # Jarvis: the stage's scripts too, or a reload keeps stale slides.js
+        if self.path.split("?")[0].endswith(("stage.html", ".js")):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
@@ -204,6 +210,14 @@ class Handler(SimpleHTTPRequestHandler):
                         assert to in ("next", "prev", "first", "last") or (
                             isinstance(to, int) and not isinstance(to, bool)
                             and 1 <= to <= 999)
+                if cmd["a"] == "pose":
+                    assert cmd.get("op") in _POSE_OPS
+                    assert cmd.get("dir") in _POSE_OPS[cmd["op"]]
+                    if cmd["op"] == "spread":
+                        amount = cmd.get("amount")
+                        assert isinstance(amount, (int, float)) and not isinstance(amount, bool)
+                        assert 0 <= amount <= 1
+                    assert isinstance(cmd.get("title", ""), str) and len(cmd.get("title", "")) <= 80
                 if cmd["a"] in ("add_img", "hand", "give", "present",
                                 "slides") and cmd.get("src"):
                     # THE AIRLOCK: only files really inside ./media/ ever
