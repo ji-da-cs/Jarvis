@@ -11,7 +11,7 @@ cd "Jarvis"
 python3.12 launch.py --cloud-agent --log-voice --stt-preload
 ```
 
-- `--cloud-agent` lets Claude answer questions that start with "Jarvis".
+- `--cloud-agent` lets Claude answer questions that start with "Jarvis". Without it, Claude still turns on by itself when this computer is signed in to Claude Code (`claude auth status`).
 - `--log-voice` prints every phrase Jarvis heard, and what it did, in the
   terminal.
 - `--stt-preload` loads the speech model at start, so the first command is
@@ -20,11 +20,15 @@ python3.12 launch.py --cloud-agent --log-voice --stt-preload
 Open <http://127.0.0.1:8794/stage.html?camera=0> in Chrome. Remove `?camera=0`
 to use hand gestures too. Keep only one stage tab open.
 
+The stage starts without the Jarvis ring. To bring it in, clap (palms together,
+fingers up, hands apart first), say "reset", or press **R**. Without the ring,
+listening shows in the voice bar at the bottom instead.
+
 ## 2. Turn listening on and off
 
 1. Click once on an empty part of the page.
 2. Press **Space** once; do not hold it. Allow the microphone the first time.
-3. The ring's centre changes from **ACTIVE** to **LISTENING**. While you speak
+3. The ring's centre (or the bottom voice bar) changes from **ACTIVE** to **LISTENING**. While you speak
    it reads **HEARING**, then **THINKING**.
 4. Speak one command, then pause for about a second. Each pause sends the
    phrase.
@@ -48,6 +52,14 @@ bigger".
 | "hologram Demo assembly" | A blue hologram copy |
 | "show glass hands" | An image card |
 | "fireball" (on its own) | Shows the fireball |
+| "create a brain", "invoke the heart", "summon the skull", "bring up the Porsche", "can I see the earth", "load the brain model" | Shows that model. Also: spawn, conjure, display, open, fetch, "give me", "pull up", "I want to see", "where is" |
+| "brain", "heart" (on its own) | A word of the file name is enough: `human_brain`, `human_heart` |
+| "make the heart a hologram", "show me a hologram of the brain" | A blue hologram copy |
+| "create a human" | Asks which one (brain, heart or skull) |
+| "create a chart" | Nothing: no file is called that |
+| "wipe everything", "take the brain apart", "get the Porsche out of here" | Understood by the on-device intent model (the terminal shows `via intent`) |
+| "Jarvis, what's on the stage?", "Jarvis, what models do you have?" | A short answer in the card, built from the stage |
+| "the heart has four chambers" (hands-free) | Nothing: talk is not a command |
 | "clear" / "reset" | Empties the stage / brings the ring back |
 
 ### Size
@@ -134,6 +146,8 @@ Whisper sometimes hears "show fireball" as "show firebar", "Fire Mall" or
   before it listens, which prevents most slips.
 - **Close names.** "firebar", "Fire Mall" and "Fire bone" still find
   Fireball when nothing else is close.
+- **One-word slips.** "brian" finds human_brain, because it is close to one
+  word of the name and starts with the same letter ("chart" never finds heart).
 - **"Sure"/"So" + name.** These are treated as "show" when the rest names a
   file.
 
@@ -149,7 +163,7 @@ terminal so the matching can be tuned.
 | The ring stays on ACTIVE after Space | Click the page first, then press Space |
 | "No sound is reaching the microphone" | System Settings → Privacy & Security → Microphone → enable Chrome, then restart Chrome |
 | "…but the stage did not pick it up" | Bring the stage tab to the front and close any other stage tab |
-| "Agent mode is off" | Restart with `--cloud-agent` |
+| "Agent mode is off" | Sign in with `claude auth login`, then restart (or restart with `--cloud-agent`) |
 | Nothing happens at all | Check the terminal for `[voice]` lines. None means the browser sent nothing |
 
 ## 7. Save results

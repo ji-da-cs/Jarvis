@@ -123,7 +123,8 @@ class ReplayTests(unittest.TestCase):
         def say(text):
             return bench.post(self.base, '/voice/text', json.dumps({'text': text}).encode(), 'application/json')[1]
         # Whisper slips heard live: "firebar", "Fire Mall", a "show" heard as "sure", a bare name.
-        for heard in ('show firebar', 'Show Fire Mall', 'Sure, fireball.', 'Fireball'):
+        for heard in ('show firebar', 'Show Fire Mall', 'Sure, fireball.', 'Fireball',
+                      'show, fireball, show, fireball, and show, fireball'):
             self.assertEqual(say(heard)['commands'][0]['src'], '/media/fx/fireball.png', heard)
         self.assertIn('error', say('show fire mode'))
         self.assertEqual(say('Left rotate.')['commands'], [{'a': 'pose', 'op': 'rotate', 'dir': 'left'}])
@@ -132,6 +133,31 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(say('slide it to the right')['commands'][0]['dir'], 'right')
         self.assertEqual(say('this one is bigger than the last')['error'][:16], 'Agent mode is of')
         stage._CMDS.clear()
+
+    def test_show_synonyms_and_name_words(self):
+        models = [self.tmp_media / 'models' / n for n in ('earth.glb', 'human_heart.glb', 'human_brain.glb')]
+        for model in models:
+            model.write_bytes(b'glb')
+        def say(text, **extra):
+            return bench.post(self.base, '/voice/text', json.dumps({'text': text, **extra}).encode(),
+                              'application/json')[1]
+        try:
+            # A word of the file name wins over a similar spelling: "heart" is not earth.glb.
+            for heard, src in (('heart', 'human_heart'), ('create a brain', 'human_brain'),
+                               ('Jarvis, invoke the heart', 'human_heart'), ('bring up the earth', 'earth'),
+                               ('can I see the brain model', 'human_brain'), ('brian', 'human_brain')):
+                self.assertEqual(say(heard)['commands'][0]['src'], f'/media/models/{src}.glb', heard)
+            holo = say('make the heart a hologram')['commands'][0]
+            self.assertEqual((holo['src'], holo['mode']), ('/media/models/human_heart.glb', 'holo'))
+            # A shared word asks which file; words that name no file do nothing.
+            self.assertEqual(sorted(say('create a human')['choices']), ['show human_brain', 'show human_heart'])
+            self.assertEqual(say('create a chart', mode='hands-free')['route'], 'ignored')
+            # Gestures keep their meaning.
+            self.assertEqual(say('make it bigger')['commands'], [{'a': 'pose', 'op': 'scale', 'dir': 'up'}])
+        finally:
+            for model in models:
+                model.unlink()
+            stage._CMDS.clear()
 
     def test_whisper_hears_the_board_vocabulary(self):
         words = self.voice.vocabulary()

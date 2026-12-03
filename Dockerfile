@@ -4,8 +4,10 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY --from=proxy /usr/bin/caddy /usr/local/bin/caddy
 COPY requirements-cloud.txt .
+COPY intent.py .
 RUN pip install --no-cache-dir -r requirements-cloud.txt \
-    && python -c "from faster_whisper.utils import download_model; download_model('tiny.en', output_dir='/opt/whisper/tiny.en')"
+    && python -c "from faster_whisper.utils import download_model; download_model('tiny.en', output_dir='/opt/whisper/tiny.en')" \
+    && python -c "import intent; intent.fetch('/opt/intent')"
 
 COPY launch.py cloud_voice.py ./
 COPY web ./web

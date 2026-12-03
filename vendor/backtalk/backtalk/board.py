@@ -114,6 +114,43 @@ def closest(name, paths, cutoff=0.6, margin=0.12):
     return scored[0][1]
 
 
+# Jarvis: words a speaker puts around a name ("the brain model", "a 3D heart").
+_ARTICLES = frozenset('a an the me my our us some that this of'.split())
+_GENERIC = frozenset('model models 3d object thing one effect image picture prop on stage screen here'.split())
+
+
+def _words(text):
+    return [w for w in re.split(r'[^0-9a-z]+', str(text or '').casefold()) if w]
+
+
+def spoken_media(text, base):
+    """Jarvis: (paths, words) for files whose name holds every spoken word, so
+    "brain" finds human_brain.glb and "heart" finds human_heart.glb rather than
+    the similarly spelled earth.glb. A one-word slip ("brian") may match one
+    name word closely and starts with the same letter ("chart" is not "heart").
+    paths is empty when nothing matches; several paths mean
+    the speaker must say which. Decks are excluded."""
+    paths = [p for p in media_paths(request(base, '/props'))
+             if PurePosixPath(p).suffix.lower() != DECK_SUFFIX]
+    named = [(p, set(_words(PurePosixPath(p).stem))) for p in paths]
+    spoken = [w for w in _words(text) if w not in _ARTICLES]
+    for words in (spoken, [w for w in spoken if w not in _GENERIC]):
+        if not words:
+            continue
+        hits = [p for p, stem in named if set(words) <= stem]
+        if not hits and len(words) == 1 and len(words[0]) >= 4:
+            scored = sorted(((max((difflib.SequenceMatcher(None, words[0], w).ratio() for w in stem
+                                   if w[0] == words[0][0]), default=0), p) for p, stem in named), reverse=True)
+            best = [p for score, p in scored if score >= 0.8 and score > scored[0][0] - 0.12]
+            hits = best if len({PurePosixPath(p).stem.casefold() for p in best}) == 1 else []
+        if hits:
+            models = [p for p in hits if PurePosixPath(p).suffix.lower() in MODEL_SUFFIXES]
+            if len(hits) > 1 and len(models) == 1:
+                hits = models                       # same name as a flat prop: the model wins
+            return hits, words
+    return [], spoken
+
+
 def guess_media(text, base, cutoff=0.75):
     """A media path that text plainly names (a bare "fireball", or "sure
     fireball" for a misheard "show"), else None. Stricter than find_media."""
@@ -124,7 +161,13 @@ def guess_media(text, base, cutoff=0.75):
     models = [p for p in same if PurePosixPath(p).suffix.lower() in MODEL_SUFFIXES]
     if len(models) == 1 or len(same) == 1:
         return (models or same)[0]
-    return None if same else closest(text, paths, cutoff)
+    if same:
+        return None
+    # Jarvis: a word of the name ("brain" for human_brain) beats a similar spelling.
+    hits, _ = spoken_media(text, base)
+    if hits:
+        return hits[0] if len(hits) == 1 else None
+    return closest(text, paths, cutoff)
 
 
 def find_media(target, base, suffixes=None):

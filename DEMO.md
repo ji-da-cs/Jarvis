@@ -100,6 +100,6 @@ Press **Space** to stop listening. The microphone is released.
 | "No sound is reaching the microphone" | Allow Chrome in System Settings → Privacy & Security → Microphone, then restart Chrome |
 | The wrong words in the card | Speak a little slower and pause after each phrase |
 | "…but the stage did not pick it up" | Bring the stage tab to the front and close any second stage tab |
-| "Agent mode is off" | Restart with `--cloud-agent` for the Claude steps |
+| "Agent mode is off" | Sign in with `claude auth login` and restart, or restart with `--cloud-agent` |
 
 To save the session's timings, press **V** and click **Trial log**.

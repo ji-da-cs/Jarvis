@@ -82,6 +82,7 @@
   #jv.jv-ringed .jv-card.jv-show{animation:jv-rise .22s ease-out}
   @keyframes jv-rise{from{opacity:0;transform:translateY(-6px)}}
   #jv.jv-ringed .jv-bar{display:none}
+  #jv.jv-touch.jv-ringed .jv-bar{display:flex;order:1}
   #jv.jv-ringed .jv-hint{display:block;order:-2}
   #jv.jv-ringed .jv-card{order:-1}
   #jv.jv-ringed[data-state=listening] .jv-hint{color:#ffd5dc}
@@ -92,6 +93,10 @@
   const SPIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/></svg>';
   const hud = document.createElement('div');
   hud.id = 'jv';
+  // Phones and tablets have no Space key: the mic bar stays visible (even under
+  // the ring) and the hints say "tap the mic".
+  const touch = matchMedia('(pointer: coarse)').matches;
+  if (touch) hud.classList.add('jv-touch');
   hud.innerHTML = `
     <div class="jv-hint" aria-hidden="true"></div>
     <div class="jv-card" role="status" aria-live="polite"><span class="jv-icon"></span><span class="jv-title"></span><span class="jv-reply"></span><span class="jv-heard"></span></div>
@@ -141,7 +146,7 @@
     label.innerHTML = text;
     // Under the ring, its status word already says LISTENING; the hint says what to do.
     hint.innerHTML = state === 'armed' && text === armedLabel()
-      ? (settings.agent ? 'Say a command, or “Jarvis, …” to ask' : 'Say a command') + ' · <kbd>Space</kbd> stops'
+      ? (settings.agent ? 'Say a command, or “Jarvis, …” to ask' : 'Say a command') + ' · ' + (touch ? 'tap the mic to stop' : '<kbd>Space</kbd> stops')
       : text;
     record.textContent = listening() || starting ? 'Stop listening' : 'Start listening';
   };
@@ -149,7 +154,7 @@
   const rest = () => {
     if (busy) return;
     clearTimeout(noteTimer);
-    setState(listening() ? 'armed' : 'idle', listening() ? armedLabel() : 'Press <kbd>Space</kbd> to start listening');
+    setState(listening() ? 'armed' : 'idle', listening() ? armedLabel() : (touch ? 'Tap the mic to start listening' : 'Press <kbd>Space</kbd> to start listening'));
   };
   const note = (text, ms = 2600) => {  // a brief line in the bar, then back to rest
     if (busy) return;
@@ -270,8 +275,9 @@
       }
       commands.filter(c => c.a === 'hand').forEach(c => { lastModel = c.title; });
       if (commands.some(c => c.a === 'clear' || c.a === 'reset' || (c.a === 'pose' && c.op === 'remove'))) lastModel = null;
-      const title = commands.length ? commands.map(describe).join(' · ') : (data.route === 'agent' ? 'Claude' : 'Nothing to do');
-      const said = data.route === 'agent' ? data.reply || '' : '';  // fixed commands carry boilerplate
+      const title = commands.length ? commands.map(describe).join(' · ') : (data.route === 'agent' ? 'Claude' : data.route === 'answer' ? 'Jarvis' : 'Nothing to do');
+      // Claude's replies and the stage answers are spoken; fixed commands carry boilerplate.
+      const said = data.route === 'agent' || data.route === 'answer' ? data.reply || '' : '';
       showCard(commands.length ? 'ok' : 'note', title, said, heard);
       message(`${title}${said ? ' — ' + said : ''} (${heard})`);
       if (said && speak.checked && 'speechSynthesis' in window) {
@@ -430,7 +436,7 @@
     catch (error) {
       const blocked = error.name === 'NotAllowedError' || error.name === 'SecurityError';
       showCard('warn', blocked ? 'Microphone blocked' : 'Cannot start the microphone',
-        blocked ? 'Allow it from the icon left of the address bar, then press Space again.' : error.message, '', 12000);
+        blocked ? 'Allow it from the icon left of the address bar, then ' + (touch ? 'tap the mic again.' : 'press Space again.') : error.message, '', 12000);
     } finally { starting = false; rest(); }
     if (engine) { showChips(suggestions(), false, 6000); draw(); }
   }

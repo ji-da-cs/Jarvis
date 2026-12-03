@@ -26,6 +26,33 @@ class ModelSelectionTests(unittest.TestCase):
                                   '--stt-model', 'small.en'])
         self.assertEqual((args.stt_model, args.claude_model), ('small.en', 'claude-opus-5-5'))
 
+    def test_agent_defaults_to_auto_and_cloud_agent_means_on(self):
+        self.assertEqual(launch.parse_args([]).agent, 'auto')
+        self.assertEqual(launch.parse_args(['--cloud-agent']).agent, 'on')
+        self.assertEqual(launch.parse_args(['--agent', 'off']).agent, 'off')
+        with self.assertRaises(SystemExit), patch('sys.stderr'):
+            launch.parse_args(['--agent', 'on', '--motion-only'])
+
+    def test_claude_login_detection(self):
+        clean = {k: v for k, v in launch.os.environ.items()
+                 if k not in ('ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN')}
+        def status(out):
+            return patch.object(launch.subprocess, 'run',
+                                return_value=launch.subprocess.CompletedProcess([], 0, stdout=out))
+        with patch.dict(launch.os.environ, clean, clear=True), \
+                patch.object(launch.shutil, 'which', return_value='/bin/claude'):
+            with status('{"loggedIn": true, "authMethod": "claude.ai"}'):
+                self.assertEqual(launch.claude_login(), 'Claude Code login (claude.ai)')
+            with status('{"loggedIn": false}'):
+                self.assertIsNone(launch.claude_login())
+            with status('not json'):
+                self.assertIsNone(launch.claude_login())
+        with patch.dict(launch.os.environ, clean, clear=True), \
+                patch.object(launch.shutil, 'which', return_value=None):
+            self.assertIsNone(launch.claude_login())           # the container: no claude CLI
+        with patch.dict(launch.os.environ, {**clean, 'ANTHROPIC_API_KEY': 'x'}, clear=True):
+            self.assertEqual(launch.claude_login(), 'ANTHROPIC_API_KEY')
+
     def test_claude_model_aliases_are_rejected(self):
         for alias in ('sonnet', 'claude-sonnet', 'Claude Sonnet'):
             with self.assertRaises(SystemExit), patch('sys.stderr'):

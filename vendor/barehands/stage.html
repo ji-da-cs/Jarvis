@@ -2149,7 +2149,7 @@ async function boot() {
   }
   document.getElementById("boot").remove();
   await loadTree();
-  spawnStage();
+  // Jarvis: boot without the ring; a clap (or "reset", or R) brings it in.
   toast(cameraEnabled ? "Motion Voice Studio · hands ready" : "Camera off · voice and board commands ready", 3000);  // build fingerprint
   let lastT = performance.now();
 
@@ -2839,9 +2839,12 @@ async function boot() {
       // disqualified outright.
       const cids = Object.keys(cursors);
       const clapFire = () => {
-        loadTree().then(() => spawnStage(0.5, 0.42));   // the ring, center
+        // Jarvis: with no ring up, the clap only brings it in, keeping the models.
+        const hasRing = items.some(i => i.type === "widget" && i.def.w === "ring");
+        if (hasRing) loadTree().then(() => spawnStage(0.5, 0.42));   // the ring, center
+        else { const r = makeRing(); r.x = innerWidth * 0.5; r.y = innerHeight * 0.42; }
         lastResetT = now; clap.hist.length = 0;
-        toast("clap — ring center stage", 900);
+        toast(hasRing ? "clap — ring center stage" : "clap — Jarvis is here", 900);
       };
       const clapCool = now - lastResetT > 1500 && now - lastClearT > 2500;
       if (cids.length === 2) {

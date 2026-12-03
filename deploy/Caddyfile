@@ -10,6 +10,8 @@ http://:{$PORT} {
 	}
 
 	handle {
+		# Written by start.bash: a password check when JARVIS_PASSWORD is set, else empty.
+		import {$JARVIS_AUTH_FILE:/tmp/jarvis-auth.caddy}
 		redir / /stage.html
 		reverse_proxy 127.0.0.1:8794 {
 			header_up -Authorization

@@ -27,7 +27,8 @@ DEFAULT_AGENT_MODEL = 'claude-sonnet-5-5'
 DEFAULT_BEAM = 3
 # Vocabulary hint for Whisper; stageable file names are appended per turn.
 HINT_WORDS = ('Jarvis, show, hologram, disassemble, assemble, explode, halfway, fully, rotate, '
-              'left, right, bigger, smaller, spin, center, remove, next slide, presentation,')
+              'left, right, bigger, smaller, spin, center, remove, next slide, presentation, '
+              'create, bring up, summon,')
 TAGS = re.compile(r'<<([^<>]{1,80})>>')
 NUMBERS = {w: i for i, w in enumerate(
     'zero one two three four five six seven eight nine ten eleven twelve thirteen '
@@ -198,6 +199,34 @@ def spoken_slide(phrase):
     return None
 
 
+# Ways of asking to see something: "create a brain", "bring up the heart",
+# "can I see the skull". Longer forms come first. "open up" stays a gesture
+# (explode), because the name after it would start with "up".
+SHOW_WORDS = (r"show me|show|create|make|build|spawn|summon|invoke|conjure|generate|render|load|open|"
+              r"display|draw|add|bring up|bring out|bring in|bring|pull up|put up|give me|get me|fetch|"
+              r"i want to see|i want|i'?d like to see|i'?d like|i wanna see|let me see|let'?s see|"
+              r"(?:can|could|may) (?:i|we) see|(?:can|could) you show me|where is|where's")
+HOLO_WORDS = r'holograms?|holographic|holo'
+
+
+def spoken_show(phrase):
+    """("show" | "hologram", name words) for a request to put something on the
+    stage, else None. The caller still checks that the name is a real file, so
+    "make it bigger" or "open up the model" fall through to the gestures."""
+    words = clean_phrase(phrase)
+    match = re.fullmatch(rf'(?:{SHOW_WORDS}) (.+)', words)
+    if not match:
+        return None
+    name = match.group(1)
+    verb = 'show'
+    if re.search(rf'\b(?:{HOLO_WORDS})\b', name):
+        verb = 'hologram'
+        # "a hologram of the heart", "the heart as a hologram", "the heart into a hologram"
+        name = re.sub(rf'\b(?:(?:as|into|in) )?(?:a |an )?(?:{HOLO_WORDS})(?: of)?\b', ' ', name)
+    name = ' '.join(name.split())
+    return (verb, name) if name else None
+
+
 # "Jarvis, ..." / "hey Jarvis ..." at the start of an utterance.
 WAKE = re.compile(r"^\W*(?:(?:hey|ok|okay)\W+)?jarvis\b\W*", re.IGNORECASE)
 
@@ -242,8 +271,12 @@ def run_whisper(model, pcm, beam_size=DEFAULT_BEAM, hotwords=None):
 
 class CloudVoice:
     def __init__(self, stage, port, model=DEFAULT_STT_MODEL, agent=False,
-                 agent_model=DEFAULT_AGENT_MODEL, log=False, beam_size=DEFAULT_BEAM, hints=True):
+                 agent_model=DEFAULT_AGENT_MODEL, log=False, beam_size=DEFAULT_BEAM, hints=True,
+                 intent=None):
         self.stage = stage
+        # On-device intent matcher (intent.Intent), or None for rules only.
+        self.intent = intent
+        self.intent_score = None
         # Print each transcript and its outcome to the launcher terminal
         # (never to a file) so a misheard phrase can be diagnosed.
         self.log = log
@@ -383,11 +416,93 @@ class CloudVoice:
             raise VoiceError('The agent returned no reply. Try again.', 502)
         return reply
 
+    def load_intent(self):
+        """Load the intent model now (startup), so the first fallback is not slow."""
+        from intent import IntentUnavailable
+        try:
+            start = time.perf_counter()
+            self.intent.load()
+            print(f'Intent model loaded in {ms_since(start) / 1000:.1f} s', flush=True)
+        except IntentUnavailable as error:
+            print(f'Intent model off: {error}', file=sys.stderr, flush=True)
+            self.intent = None
+
+    def intent_reply(self, phrase, strict, questions):
+        """A reply with board tags for a phrase the intent model recognises, else None."""
+        from backtalk.board import DECK_SUFFIX, media_paths, request, spoken_media
+        from intent import IntentUnavailable
+        paths = [p for p in media_paths(request(self.base, '/props')) if not p.lower().endswith(DECK_SUFFIX)]
+        names = {w for p in paths for w in re.findall(r'[0-9a-z]+', PurePosixPath(p).stem.casefold())}
+        try:
+            found = self.intent.match(phrase, names, strict=strict)
+        except IntentUnavailable as error:
+            print(f'Intent model off: {error}', file=sys.stderr, flush=True)
+            self.intent = None
+            return None
+        if not found:
+            return None
+        action, score, words = found
+        if action.startswith('ask '):
+            if not questions:
+                return None
+            self.route, self.intent_score = 'answer', score
+            return self.stage_answer(action[4:], paths)
+        if action in ('show', 'hologram'):
+            hits, matched = spoken_media(' '.join(words), self.base) if words else ([], [])
+            if not hits:
+                return None
+            target = str(PurePosixPath(hits[0]).with_suffix('')) if len(hits) == 1 else ' '.join(matched)
+            direction = f'board:{action} {target}'
+        elif action.startswith('slide'):
+            if action != 'slides off' and not self.has_deck():
+                raise VoiceError(NO_DECK, 404)
+            direction = 'board:' + action
+        elif action in ('clear', 'reset'):
+            direction = 'board:' + action
+        else:
+            # Gestures: target the named model, else the last one used.
+            direction = 'board:' + action + (' ' + ' '.join(dict.fromkeys(words)) if words else '')
+        self.route, self.intent_score = 'intent', score
+        return f'<<{direction}>>'
+
+    def stage_answer(self, topic, paths):
+        """A short spoken answer built from the live stage, with no language model."""
+        from backtalk.board import MODEL_SUFFIXES, request
+        def nice(name):
+            return re.sub(r'[_-]+', ' ', name).strip()
+        def listed(names):
+            return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+        if topic == 'help':
+            return ('Try “show the brain”, “make it bigger”, “take it apart”, “next slide”, '
+                    'or ask “Jarvis, what is on the stage?”.')
+        if topic == 'models':
+            models = sorted({nice(PurePosixPath(p).stem) for p in paths
+                             if PurePosixPath(p).suffix.lower() in MODEL_SUFFIXES}, key=str.casefold)
+            return f'I can show {listed(models)}.' if models else 'There are no models in media/models yet.'
+        scene = request(self.base, '/state') or {}
+        deck = scene.get('slides') if isinstance(scene.get('slides'), dict) else None
+        slide = f'slide {deck.get("page")} of {deck.get("pages")} of {deck.get("title")}' if deck else ''
+        if topic == 'slide':
+            return slide[0].upper() + slide[1:] + '.' if slide else 'No presentation is showing.'
+        shown = [nice(str(i['title'])) for i in scene.get('items', [])
+                 if isinstance(i, dict) and i.get('title') and i.get('type') in ('model', 'img')]
+        if not shown:
+            return 'The stage is empty' + (f', apart from {slide}.' if slide else '.')
+        return f'On the stage: {listed(shown)}' + (f', over {slide}.' if slide else '.')
+
     def answer(self, text, hands_free=False):
         """Reply text with board tags. Hands-free speech reaches Claude only when
         it starts with "Jarvis", so talk aimed at an audience is ignored."""
         # Exact board commands remain useful without an agent account.
         phrase = text.strip().rstrip('.!?').strip()
+        # Repeating a command without a pause arrives as one segment
+        # ("show, fireball, show, fireball, and show, fireball"): run it once.
+        parts = [' '.join(p.casefold().split()) for p in re.split(r'[,.;!?]|\band\b', phrase)]
+        parts = [p for p in parts if p]
+        for size in range(1, len(parts) // 2 + 1):
+            if len(parts) % size == 0 and parts == parts[:size] * (len(parts) // size):
+                phrase = ' '.join(parts[:size])
+                break
         addressed = bool(WAKE.match(phrase))
         command_phrase = WAKE.sub('', phrase) or phrase
         slide = spoken_slide(phrase)
@@ -400,6 +515,18 @@ class CloudVoice:
             reply = ('Presentation ended.' if slide == 'board:slides off' else
                      'Starting the presentation.' if slide.startswith('board:slides') else '')
             return f'<<{slide}>>' + reply
+        # "create a brain", "bring up the heart", "make the skull a hologram":
+        # only when the words name a real file, so gestures and chatter pass by.
+        shown = spoken_show(phrase)
+        if shown:
+            from backtalk.board import spoken_media
+            verb, name = shown
+            hits, words = spoken_media(name, self.base)
+            if hits:
+                self.route = 'direct'
+                # Several matches: name the shared words so the board asks which one.
+                target = str(PurePosixPath(hits[0]).with_suffix('')) if len(hits) == 1 else ' '.join(words)
+                return f'<<board:{verb} {target}>>'
         posed = spoken_pose(phrase)
         if posed:
             self.route = 'pose'
@@ -421,10 +548,18 @@ class CloudVoice:
             if path:
                 self.route = 'direct'
                 return f'<<board:show {PurePosixPath(path).with_suffix("")}>>'
+        # Wordings the rules above do not list: the on-device intent model.
+        # Hands-free talk not addressed to Jarvis needs a closer match, and
+        # questions about the stage are answered only when addressed.
+        if self.intent:
+            found = self.intent_reply(command_phrase, strict=hands_free and not addressed,
+                                      questions=addressed or not hands_free)
+            if found is not None:
+                return found
         if hands_free and not addressed:
             raise Ignored()
         if not self.agent:
-            raise VoiceError('Agent mode is off. Try “start the presentation”, “next slide”, “show Demo assembly”, or “disassemble”; start with --cloud-agent for conversation.', 503)
+            raise VoiceError('Agent mode is off. Try “show the brain”, “make it bigger”, “next slide”, or “Jarvis, what can you do?”. For conversation, sign in with `claude auth login` and restart.', 503)
         self.route = 'agent'
         return asyncio.run(asyncio.wait_for(self.ask_agent(text), timeout=90))
 
@@ -442,6 +577,7 @@ class CloudVoice:
         try:
             self.state('thinking')
             self.route = None
+            self.intent_score = None
             if audio is not None:
                 timing.update(stt_model=self.model_name, beam_size=self.beam_size)
                 try:
@@ -473,10 +609,12 @@ class CloudVoice:
             # Validate every direction before enqueuing any of them.
             self.stage._CMDS.extend(commands)
             timing['server_ms'] = ms_since(received)
-            self.trace(text, json.dumps(commands) if commands else 'no board command', timing)
+            via = f' via {self.route}' + (f' {self.intent_score:.2f}' if self.intent_score is not None else '')
+            self.trace(text, (json.dumps(commands) if commands else 'no board command') + via, timing)
             return {'transcript': text.strip(), 'reply': TAGS.sub('', reply).strip(),
                     'commands_queued': len(commands), 'commands': commands,
-                    'route': self.route, 'timing': timing}
+                    'route': self.route, 'timing': timing,
+                    **({'intent_score': self.intent_score} if self.intent_score is not None else {})}
         except Ignored:
             timing['server_ms'] = ms_since(received)
             self.trace(text, 'ignored (hands-free, not a command)', timing)

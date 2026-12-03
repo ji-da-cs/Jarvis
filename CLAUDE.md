@@ -25,6 +25,7 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | --- | --- |
 | `launch.py` | Entry point. Starts the Barehands server in-process and picks a voice mode. |
 | `cloud_voice.py` | Browser-mic mode: `/voice/*` endpoints, in-memory Whisper, deterministic phrase matching, optional tool-less Claude Agent SDK call. |
+| `intent.py` | On-device intent matcher: example phrases per action, all-MiniLM-L6-v2 (quantized ONNX, pinned revision) via onnxruntime/tokenizers, lazily imported. |
 | `web/voice-client.js` | Browser side of cloud voice: the voice bar (Space toggles hands-free listening; an AudioWorklet speech detector cuts each phrase and uploads it as 16 kHz WAV), outcome cards, context suggestions, the **V** settings panel, live-trial timing log. Replies are spoken only if enabled. |
 | `web/record.html` | Corpus recorder served at `/voice/record`. Clips stay in the browser and download as a zip with `manifest.jsonl`. |
 | `bench/prompts.json` | Labelled prompts (text, expected direction, kind) for the recorder and `voice_bench.py`. `bench/recordings/` is gitignored. |
@@ -34,6 +35,7 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | `vendor/barehands/stage.html` | The stage UI (about 3k lines). Loads `/slides.js` and `/voice-client.js` at the end. |
 | `vendor/barehands/slides.js` | Full-screen PDF deck backdrop using pdf.js from the CDN. |
 | `vendor/barehands/media/{models,fx,holo,misc,slides}/` | Stageable files. The folder decides how a file renders. |
+| `Dockerfile`, `deploy/` | Container: launcher on localhost behind Caddy on `$PORT`; `start.bash` writes an optional `basic_auth` snippet from `JARVIS_PASSWORD`. |
 | `tools/make_fireball.py` | Regenerates `media/models/Fireball.gltf` (parted, animated, self-contained). |
 | `DEMO.md` | Spoken demo script: what to say and what should happen. |
 | `instruction.md` | Hands-on test checklist: every supported phrase and synonym, and phrases that must do nothing. |
@@ -54,12 +56,17 @@ All modes serve the stage at `http://127.0.0.1:8794/stage.html` (change it with
   `requirements-cloud.txt` (pinned `faster-whisper`, `claude-agent-sdk`, `av`),
   then re-execs itself inside that venv. Wraps the stage handler with
   `cloud_voice.handler_for`.
-  - `--cloud-agent` enables Claude conversation. Without it, only deterministic
-    phrases work.
+  - `--agent auto|on|off` (default `auto`): Claude conversation. `auto` turns
+    it on when `launch.claude_login()` finds `ANTHROPIC_API_KEY`,
+    `CLAUDE_CODE_OAUTH_TOKEN`, or a signed-in `claude auth status` (no model
+    call). `--cloud-agent` is the same as `--agent on`. With it off, the fixed
+    phrases and the intent model handle everything.
   - `--host 0.0.0.0` is for running behind an authenticated HTTPS proxy only. The
     server has no login.
   - `--stt-model` selects the Whisper model (default `base.en`), `--stt-beam`
     the beam size (default 3), and `--stt-preload` loads it at startup.
+  - `--no-intent` turns off the on-device intent model; `--intent-model DIR`
+    points at pre-downloaded files (the container uses `/opt/intent`).
   - `--log-voice` prints each transcript and its queued commands to the
     terminal (never to a file). Use it to tell a misheard phrase from a stage bug.
   - `--claude-model` selects the agent model (default `claude-sonnet-5-5`). It
@@ -131,8 +138,19 @@ to substring, treating spaces, hyphens and underscores alike. When an exact name
 is both a 3D model and a flat prop (`models/Fireball.gltf`, `fx/fireball.png`),
 the model wins. If nothing matches, `board.closest` takes a clearly nearest
 name (difflib ratio ≥ 0.6 and 0.12 ahead of the next), so Whisper slips such as
-"firebar" still resolve. `CloudVoice.answer` also treats "sure/so NAME" and a
+"firebar" still resolve. After every rule, `CloudVoice.intent_reply` asks the intent model (`intent.py`):
+names of stageable files are masked to "it", the closest example wins if it
+clears `THRESHOLD` (`STRICT_THRESHOLD` for hands-free speech not addressed to
+Jarvis) and beats the "none" chatter examples by `MARGIN`. `ask …` intents
+become `route: "answer"` replies built from `/state` and `/props`
+(`stage_answer`), only when addressed. If the model cannot load, the router
+logs once and continues with rules only. The agent, if enabled, comes last.
+`CloudVoice.answer` also treats "sure/so NAME" and a
 bare NAME as `show` via the stricter `guess_media`, after every real command.
+Before gestures, `cloud_voice.spoken_show` maps "create/invoke/summon/bring up
+… NAME" (and "… a hologram") to `show`/`hologram`, but only when
+`board.spoken_media` finds a file whose name holds every spoken word ("brain" →
+`human_brain`), so gesture phrases still fall through.
 Whisper is primed per turn with `HINT_WORDS` plus all media stems
 (`CloudVoice.vocabulary`, passed as `hotwords`); benchmarks of general WER call
 `run_whisper` without hints. It must match
@@ -175,6 +193,12 @@ on). Everything else goes to the agent, or returns a 503 when agent mode is off.
   "Jarvis" returns `route: "ignored"` and never reaches Claude; a segment with no
   words is ignored rather than an error. Keep this gate: an always-on mic must
   not turn audience talk into agent calls.
+- The intent model runs locally and has no tools: it can only pick one of the
+  board directions in `intent.EXAMPLES`, which the board adapter validates
+  like any other. Keep the strict threshold and the "Jarvis" rule for
+  questions in hands-free mode.
+- The container is public unless `JARVIS_PASSWORD` is set; the login lives in
+  Caddy, which also strips `Authorization` before the launcher.
 - Cloud voice POSTs are **same-origin only** (`Origin` and `Sec-Fetch-Site`
   checks). Size limits: 8 MB of audio, 20 kB of text, 30 s of speech, 4000
   characters. One turn at a time (a lock returns 409 when busy). Audio stays in

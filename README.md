@@ -19,7 +19,10 @@ press **Space** (or click the voice bar at the bottom) to start listening, and
 press it again to stop. While listening, just speak: each phrase is detected and
 sent when you pause, so your hands stay free for gestures. Board and slide
 commands run as heard; questions for Claude start with "Jarvis" ("Jarvis, what's
-on the stage?"), and other talk is ignored. While the Jarvis ring is on the stage, listening lives inside it: the ring reads
+on the stage?"), and other talk is ignored. The stage starts without the Jarvis
+ring: clap (palms together, fingers up), say "reset", or press **R** to bring it
+in. A clap with no ring up keeps your models; with the ring up it resets the
+stage around it. While the Jarvis ring is on the stage, listening lives inside it: the ring reads
 LISTENING, HEARING or THINKING and its band pulses with your voice, and the
 results appear just under it. Without the ring, a voice bar at the bottom shows a live waveform. Either way you get a card with what was heard,
 what happened on the stage ("Slide 2 of 6", "Exploded view") and how long it
@@ -37,7 +40,7 @@ browse Notes and Props. See the upstream gesture guide in
 
 ### Try it: a 30-second voice example
 
-With the stage open, click the page, press **Space** once (the ring reads
+With the stage open, click the page, press **Space** once (the ring or voice bar reads
 LISTENING), then say each line with a short pause:
 
 ```text
@@ -156,16 +159,50 @@ nothing. See [DEMO.md](DEMO.md) for a full spoken demo script.
 
 `show NAME` finds any file in `media/models`, `media/fx`, `media/holo`, or
 `media/misc` by filename, stem, or folder path (e.g. `show fireball`,
-`show misc/glass-hands`). The folder decides how it renders: `holo/` as the blue
+`show misc/glass-hands`). One word of the name is enough ("brain" finds
+`human_brain.glb`), and other ways of asking work without the agent: "create a
+brain", "invoke the heart", "bring up the Porsche", "make the heart a hologram".
+They act only when the words name a real file; anything else falls through to
+gestures, then the agent. The folder decides how it renders: `holo/` as the blue
 hologram, `fx/` frameless. `hologram NAME` forces the hologram look and works
 only on `.glb`/`.gltf` models.
 
-To enable conversational requests, configure Claude authentication **on the
-server**, then start with `--cloud-agent`:
+### Other wordings without an API key
+
+A small on-device model (all-MiniLM-L6-v2, about 23 MB, downloaded on first run
+into `.runtime/models/`) understands wordings the fixed phrases do not list:
+"wipe everything", "take the brain apart", "I want the heart a bit larger",
+"get the Porsche out of here", "kick off the slideshow". It compares what you
+said with example phrases for each action in [intent.py](intent.py); to teach it
+a new wording, add an example there. Nothing is sent anywhere and nothing costs
+money. It also answers a few questions from the live stage: "Jarvis, what's on
+the stage?", "what models do you have?", "which slide is this?", "what can you
+do?".
+
+Everyday talk ("the heart has four chambers") does nothing: hands-free speech
+not addressed to "Jarvis" needs a closer match, and questions must start with
+"Jarvis". On 30 wordings it had not seen it matched 29, and none of 40
+presenter remarks triggered it. `--log-voice` shows the route and score of each
+match (`via intent 0.83`). Turn it off with `--no-intent`.
+
+It cannot hold a conversation ("Jarvis, explain how the heart works"); that
+still needs Claude (below).
+
+Claude conversation turns itself on when the server can reach Claude: the
+launcher checks `claude auth status` (no model call, nothing printed about the
+account) and the `ANTHROPIC_API_KEY` environment variable. On a computer signed
+in to Claude Code, "Jarvis, explain how the heart works" goes to Claude; where
+it is not (the container, for example), the fixed phrases and the intent model
+handle everything. The startup line `Claude: on` / `Claude: off` says which.
+Force it with `--agent on` (same as `--cloud-agent`) or `--agent off`.
 
 ```sh
-python3 launch.py --cloud-agent --host 0.0.0.0
+python3 launch.py --agent off      # never call Claude
 ```
+
+Commands and recognised questions are answered on the device first, even with
+Claude on, because that takes milliseconds; Claude gets only what they do not
+understand.
 
 The Claude Agent SDK uses its supported server-side authentication (e.g. Claude
 Code login or an environment-provided Anthropic credential). Never put secrets
@@ -182,6 +219,23 @@ separately. The ring shows server processing, not browser speech playback.
 
 The native Backtalk mode below remains available for a persistent agent session
 with its original tools and spoken permission checks.
+
+## Deploy in a container (Docker, Render)
+
+The `Dockerfile` builds an image with Whisper `tiny.en` and the intent model
+already downloaded. `deploy/start.bash` runs the launcher on localhost behind a
+[Caddy](https://caddyserver.com) proxy on `$PORT`; on Render, create a Docker
+web service from this repository and use `/healthz` as the health check. The
+image has no Claude login, so Claude stays off and no API key is needed. Setting
+`ANTHROPIC_API_KEY` on the host would turn it on and bill that key; set a
+password first.
+
+Set `JARVIS_PASSWORD` (and optionally `JARVIS_USER`, default `jarvis`) as a
+secret on the host to require a login; without it **anyone with the URL can
+use the stage**. Every visitor shares one stage, so keep one tab open.
+
+On a phone, open the HTTPS address, add `?camera=0`, and tap the mic bar at
+the bottom to start and stop listening (it stays visible under the ring).
 
 ## Measure the voice pipeline
 

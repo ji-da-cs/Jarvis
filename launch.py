@@ -123,7 +123,10 @@ def parse_args(argv=None):
     modes.add_argument('--cloud-voice', action='store_true', help='Compatibility alias: browser microphone is enabled by default')
     parser.add_argument('--port', type=int, default=8794)
     parser.add_argument('--host', default='127.0.0.1', help='Use 0.0.0.0 behind an authenticated HTTPS proxy')
-    parser.add_argument('--cloud-agent', action='store_true', help='Enable Claude conversation for browser voice')
+    parser.add_argument('--agent', choices=('auto', 'on', 'off'), default='auto',
+                        help='Claude conversation for browser voice: auto (on when this computer is signed in '
+                             'to Claude Code or ANTHROPIC_API_KEY is set), on, or off')
+    parser.add_argument('--cloud-agent', action='store_true', help='Same as --agent on')
     parser.add_argument('--stt-model', default=DEFAULT_STT_MODEL,
                         help='Whisper model name (tiny.en, base.en, small.en, medium.en) or local model directory')
     parser.add_argument('--stt-beam', type=int, default=DEFAULT_BEAM,
@@ -134,8 +137,14 @@ def parse_args(argv=None):
                         help='Full Claude model id for --cloud-agent replies (not an alias like "sonnet")')
     parser.add_argument('--log-voice', action='store_true',
                         help='Print each transcript and its board commands to this terminal')
+    parser.add_argument('--no-intent', action='store_true',
+                        help='Turn off the on-device intent model (fixed phrases only)')
+    parser.add_argument('--intent-model', default=None,
+                        help='Folder holding the intent model files (default: download into .runtime/models)')
     args = parser.parse_args(argv)
-    if args.cloud_agent and (args.voice or args.motion_only):
+    if args.cloud_agent:
+        args.agent = 'on'
+    if args.agent == 'on' and (args.voice or args.motion_only):
         parser.error('--cloud-agent requires browser microphone mode')
     if not 1 <= args.stt_beam <= 10:
         parser.error('--stt-beam must be between 1 and 10')
@@ -144,6 +153,25 @@ def parse_args(argv=None):
         parser.error('--claude-model needs a full model id such as claude-sonnet-5-5')
     args.cloud_voice = not args.voice and not args.motion_only
     return args
+
+
+def claude_login():
+    """How this computer can reach Claude without a prompt, or None. Uses an
+    API key or token from the environment, else `claude auth status`, which
+    reads the local login and makes no model call. Never prints the account."""
+    if os.environ.get('ANTHROPIC_API_KEY'):
+        return 'ANTHROPIC_API_KEY'
+    if os.environ.get('CLAUDE_CODE_OAUTH_TOKEN'):
+        return 'CLAUDE_CODE_OAUTH_TOKEN'
+    claude = shutil.which('claude')
+    if not claude:
+        return None
+    try:
+        status = json.loads(subprocess.run([claude, 'auth', 'status', '--json'], capture_output=True,
+                                           text=True, timeout=15).stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    return f"Claude Code login ({status.get('authMethod') or 'signed in'})" if status.get('loggedIn') is True else None
 
 
 def main():
@@ -170,9 +198,14 @@ def main():
     if args.cloud_voice:
         sys.path.insert(0, str(BACK))
         from cloud_voice import CloudVoice, handler_for
+        from intent import Intent
+        # auto: Claude when this computer can reach it, else the on-device model alone.
+        login = claude_login() if args.agent == 'auto' else None
+        args.cloud_agent = args.agent == 'on' or bool(login)
         cloud = CloudVoice(stage, args.port, model=args.stt_model, agent=args.cloud_agent,
                            agent_model=args.claude_model, log=args.log_voice,
-                           beam_size=args.stt_beam)
+                           beam_size=args.stt_beam,
+                           intent=None if args.no_intent else Intent(source=args.intent_model))
         handler = handler_for(stage, cloud)
     try:
         server = StageServer((args.host, args.port), handler)
@@ -188,10 +221,15 @@ def main():
     print('Open in Chrome and allow the camera. Ctrl-C stops this launcher.', flush=True)
     if args.cloud_voice:
         print('Microphone controls ready: hold Space on the same page to talk (V shows the panel). HTTPS is required for remote access.', flush=True)
-        print(f'Speech model: {args.stt_model} (beam {args.stt_beam})' + (f' · Claude model: {args.claude_model}'
-              if args.cloud_agent else ''), flush=True)
+        print(f'Speech model: {args.stt_model} (beam {args.stt_beam})', flush=True)
+        print(f'Claude: on, {args.claude_model}' + (f' (found {login})' if login else '') if args.cloud_agent else
+              'Claude: off' + (' (not signed in; run `claude auth login` or set ANTHROPIC_API_KEY, then restart)'
+                               if args.agent == 'auto' else '') +
+              (' · the on-device intent model handles other wordings' if not args.no_intent else ''), flush=True)
         if args.stt_preload:
             cloud.preload()
+        if cloud.intent:
+            threading.Thread(target=cloud.load_intent, daemon=True).start()
     voice = None
     try:
         if args.voice:
