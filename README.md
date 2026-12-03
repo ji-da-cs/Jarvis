@@ -26,9 +26,17 @@ stage around it. While the Jarvis ring is on the stage, listening lives inside i
 LISTENING, HEARING or THINKING and its band pulses with your voice, and the
 results appear just under it. Without the ring, a voice bar at the bottom shows a live waveform. Either way you get a card with what was heard,
 what happened on the stage ("Slide 2 of 6", "Exploded view") and how long it
-took, plus tappable suggestions for what to say next. Press **V** for voice
-settings (hidden by default). Microphone access is requested only when
-you first talk. Use `--motion-only` to skip voice
+took, plus tappable suggestions for what to say next. Press **V** (or the
+sliders button next to the voice bar) for voice settings. Microphone access is
+requested only when you first talk.
+
+**On a phone** the page is laid out mobile first: the mic bar, result card and a
+swipeable row of suggestions dock along the bottom edge, you tap the mic instead
+of pressing Space, settings open as a bottom sheet (with a box to type commands),
+and the ring and models shrink to fit the screen. The microphone needs HTTPS (or
+localhost), so open a phone through the deployed site or another HTTPS proxy.
+The stage moves items by hand tracking only, so on a phone you move them by
+voice or typed commands ("make it bigger", "move it left"). Use `--motion-only` to skip voice
 dependencies, or `--voice` for the optional native desktop Backtalk mode.
 A six-piece demo assembly is queued automatically. For model/voice work without
 a webcam, append `?camera=0` to the printed stage address; gesture tracking is

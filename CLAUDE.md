@@ -26,7 +26,7 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | `launch.py` | Entry point. Starts the Barehands server in-process and picks a voice mode. |
 | `cloud_voice.py` | Browser-mic mode: `/voice/*` endpoints, in-memory Whisper, deterministic phrase matching, optional tool-less Claude Agent SDK call. |
 | `intent.py` | On-device intent matcher: example phrases per action, all-MiniLM-L6-v2 (quantized ONNX, pinned revision) via onnxruntime/tokenizers, lazily imported. |
-| `web/voice-client.js` | Browser side of cloud voice: the voice bar (Space toggles hands-free listening; an AudioWorklet speech detector cuts each phrase and uploads it as 16 kHz WAV), outcome cards, context suggestions, the **V** settings panel, live-trial timing log. Replies are spoken only if enabled. |
+| `web/voice-client.js` | Browser side of cloud voice: the voice bar (Space toggles hands-free listening; an AudioWorklet speech detector cuts each phrase and uploads it as 16 kHz WAV), outcome cards, context suggestions, the **V** settings panel, live-trial timing log. Replies are spoken only if enabled. Styled with Tailwind utilities, mobile first: docked at the bottom with a tap-to-talk mic and a settings bottom sheet on phones, `sm:` (640px+) for the desktop layout anchored under the ring. |
 | `web/record.html` | Corpus recorder served at `/voice/record`. Clips stay in the browser and download as a zip with `manifest.jsonl`. |
 | `bench/prompts.json` | Labelled prompts (text, expected direction, kind) for the recorder and `voice_bench.py`. `bench/recordings/` is gitignored. |
 | `tools/voice_bench.py` | Voice benchmark: `replay`, `sweep` (one server per Whisper model), `librispeech` (WER), `summary`. Stdlib only except `librispeech`. |
@@ -240,8 +240,11 @@ For manual checks without voice, run `python3 tools/board.py models`, then
 - Python code is stdlib-only, except the cloud dependencies (imported lazily
   inside functions, so a missing package becomes a clear `VoiceError` 503) and
   Backtalk's own `pyproject.toml`.
-- Front-end libraries (three.js, MediaPipe, pdf.js) load from pinned CDN
-  versions. There is no build step.
+- Front-end libraries (three.js, MediaPipe, pdf.js, and Tailwind's Play CDN
+  for `voice-client.js`) load from pinned CDN versions. There is no build step.
+  Tailwind runs with preflight off so the vendor stage keeps its own styles;
+  write voice UI classes mobile first (unprefixed = phone, `sm:` = desktop).
+  On small screens `stage.html` scales items by `viewFit()` and centres the ring.
 - Keep changes to `vendor/` narrow and mark them as integration changes (for
   example the `// Jarvis:` comments in `stage.html`). The README lists upstream
   snapshot commits. Larger edits make future upstream syncs harder.

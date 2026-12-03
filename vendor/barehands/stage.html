@@ -21,6 +21,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <html>
 <head>
 <meta charset="utf-8">
+<!-- Jarvis: lay out at the device width on phones (mobile first) -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Motion Voice Studio</title>
 <style>
   html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden;
@@ -241,6 +243,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           justify-content:center; color:#8ff0e4; text-align:center;
           font:16px "SF Mono",Menlo,monospace; z-index:1000; background:#000;
           flex-direction:column; gap:12px; }
+  /* Jarvis: mobile first. Phones skip the long gesture line (the voice bar
+     owns the bottom edge there); from 640px up it shows as before. */
+  #hint { display:none; }
+  @media (min-width:640px) and (min-height:500px) { #hint { display:block; } }
+  #toast { max-width:calc(100vw - 28px); }
+  #boot { padding:0 16px; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -1407,7 +1415,13 @@ function treeCounts(d, isProps) {
   return { dirs, leaves };
 }
 
+// Jarvis: the fixed-size items (440px ring, 480px models, 845px panes) shrink
+// on small screens so a phone sees the whole thing; 1 on desktop. Hit tests
+// read getBoundingClientRect, so they follow. The reported scale stays raw.
+function viewFit() { return Math.min(1, Math.min(innerWidth, innerHeight) / 620); }
+
 function spawnStage(cx = 0.30, cy = 0.45) {
+  if (innerWidth < 640) cx = 0.5;   // Jarvis: phones centre the ring
   // the default stage: EMPTY glass except THE RING (tap it and the
   // configured orbs bloom). The clap passes 0.5 — the ring
   // materializes center stage.
@@ -2118,7 +2132,7 @@ function physics(dt) {
       : "";
     c.el.style.transform =
       `translate(${c.x - w / 2 + (c.jx || 0)}px, ${c.y - h / 2 + (c.jy || 0)}px)` +
-      r3 + ` scale(${c.scale * (c.hs || 1) * (c.inS || 1)})`;
+      r3 + ` scale(${c.scale * (c.hs || 1) * (c.inS || 1) * viewFit()})`;   // Jarvis: fit small screens
   });
 }
 

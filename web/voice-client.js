@@ -9,125 +9,145 @@
   } catch { return; }
 
   // ---------- look ----------
-  const style = document.createElement('style');
-  style.textContent = `
-  #jv{--glass:rgba(5,24,26,.80);--edge:rgba(94,234,212,.32);--text:#e6fffc;--muted:#9cc9c4;--ok:#34d399;--warn:#fbbf24;--rec:#fb7185;
-      position:fixed;z-index:10000;left:50%;bottom:64px;transform:translateX(-50%);width:min(560px,calc(100vw - 32px));
-      display:flex;flex-direction:column;align-items:center;gap:8px;font:14px/1.4 system-ui,-apple-system,sans-serif;color:var(--text);pointer-events:none}
-  #jv *{box-sizing:border-box}
-  #jv .jv-bar,#jv .jv-card,#jv .jv-chips button{pointer-events:auto;background:var(--glass);border:1px solid var(--edge);
-      -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(0,0,0,.35)}
-  #jv .jv-bar{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 16px 6px 8px;border-radius:999px;cursor:pointer;
-      transition:background .25s,border-color .25s,box-shadow .25s,padding .25s;max-width:100%}
-  #jv .jv-mic{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(94,234,212,.14);color:#5eead4;transition:background .25s,color .25s}
-  #jv .jv-mic svg{width:16px;height:16px}
-  #jv .jv-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
-  #jv .jv-label b{color:var(--text);font-weight:600}
-  #jv kbd{font:600 11px system-ui;padding:1px 6px;border-radius:5px;border:1px solid var(--edge);color:var(--text)}
-  #jv canvas{display:none;width:120px;height:26px}
-  #jv .jv-time{display:none;font-variant-numeric:tabular-nums;color:#ffd5dc;font-size:13px}
-  #jv[data-state=armed] .jv-bar{border-color:#5eead4;box-shadow:0 0 0 4px rgba(94,234,212,.13),0 10px 30px rgba(0,0,0,.4)}
-  #jv[data-state=armed] .jv-mic{background:#5eead4;color:#04201f}
-  #jv[data-state=armed] canvas,#jv[data-state=armed] .jv-time{display:block}
-  #jv[data-state=armed] .jv-time{color:var(--muted)}
-  #jv[data-state=armed] .jv-label{color:var(--text)}
-  #jv[data-state=listening] .jv-bar{border-color:var(--rec);background:rgba(60,10,22,.86);box-shadow:0 0 0 4px rgba(251,113,133,.16),0 10px 30px rgba(0,0,0,.4)}
-  #jv[data-state=listening] .jv-mic{background:var(--rec);color:#fff;animation:jv-pulse 1.1s ease-in-out infinite}
-  #jv[data-state=listening] canvas,#jv[data-state=listening] .jv-time{display:block}
-  #jv[data-state=listening] .jv-label{color:#ffe4e8}
-  #jv[data-state=working] .jv-mic{background:rgba(94,234,212,.22)}
-  #jv[data-state=working] .jv-mic svg{animation:jv-spin 1s linear infinite}
-  #jv[data-state=working] .jv-label{background:linear-gradient(90deg,var(--muted) 0%,#fff 50%,var(--muted) 100%);background-size:200% 100%;
-      -webkit-background-clip:text;background-clip:text;color:transparent;animation:jv-shine 1.4s linear infinite}
-  @keyframes jv-pulse{50%{box-shadow:0 0 0 8px rgba(251,113,133,0)}0%{box-shadow:0 0 0 0 rgba(251,113,133,.55)}}
-  @keyframes jv-spin{to{transform:rotate(360deg)}}
-  @keyframes jv-shine{to{background-position:-200% 0}}
-  #jv .jv-card{width:100%;border-radius:16px;padding:12px 16px;display:grid;grid-template-columns:28px 1fr;gap:2px 10px;
-      opacity:0;transform:translateY(8px);transition:opacity .25s,transform .25s;pointer-events:none}
-  #jv .jv-card.jv-show{opacity:1;transform:none;pointer-events:auto}
-  #jv .jv-icon{grid-row:span 3;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:15px}
-  #jv .jv-card.jv-ok .jv-icon{background:rgba(52,211,153,.18);color:var(--ok)}
-  #jv .jv-card.jv-warn .jv-icon{background:rgba(251,191,36,.18);color:var(--warn)}
-  #jv .jv-card.jv-note .jv-icon{background:rgba(94,234,212,.16);color:#5eead4}
-  #jv .jv-title{font-weight:650;font-size:15px}
-  #jv .jv-reply{color:var(--text);opacity:.92;max-height:7.2em;overflow:auto}
-  #jv .jv-reply:empty,#jv .jv-heard:empty{display:none}
-  #jv .jv-heard{color:var(--muted);font-size:12.5px}
-  #jv .jv-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;transition:opacity .3s}
-  #jv .jv-chips.jv-hide{opacity:0}
-  #jv .jv-chips.jv-hide button{pointer-events:none}
-  #jv .jv-chips button{font:inherit;font-size:13px;color:var(--text);border-radius:999px;padding:5px 12px;cursor:pointer;transition:border-color .2s,background .2s}
-  #jv .jv-chips button:hover{border-color:#5eead4;background:rgba(12,52,54,.9)}
-  #jv .jv-chips button.jv-pick{border-color:var(--warn)}
-  #jv:hover .jv-chips.jv-hide{opacity:1}
-  #jv:hover .jv-chips.jv-hide button{pointer-events:auto}
-  #voice-panel{position:fixed;z-index:10000;top:16px;left:16px;width:min(340px,calc(100vw - 32px));padding:14px;background:rgba(5,24,26,.9);
-      -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(94,234,212,.32);border-radius:14px;color:#e6fffc;font:14px/1.5 system-ui;pointer-events:auto}
-  #voice-panel[hidden]{display:none}
-  #voice-panel h2{font-size:14px;margin:0 0 4px}
-  #voice-panel .sub{color:#9cc9c4;font-size:12.5px;margin:0 0 8px}
-  #voice-panel button,#voice-panel input,#voice-panel select{font:inherit;border-radius:8px;padding:7px 9px;border:1px solid rgba(94,234,212,.32);background:#0c3436;color:#edffff}
-  #voice-panel button{cursor:pointer}
-  #voice-panel button:disabled{opacity:.5;cursor:default}
-  #voice-panel form{display:flex;gap:6px;margin-top:10px}
-  #voice-panel form input{min-width:0;flex:1}
-  #voice-panel label{display:flex;align-items:center;gap:8px;margin-top:10px}
-  #voice-panel .row{display:flex;gap:6px;margin-top:10px}
-  #voice-panel p{margin:8px 0 0;color:#9cc9c4;font-size:12.5px}
-  #jv .jv-hint{display:none;font-size:12.5px;letter-spacing:.2px;color:var(--muted);text-align:center;
-      text-shadow:0 1px 8px rgba(0,0,0,.9);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-  #jv .jv-hint kbd{font-size:10.5px}
-  #jv.jv-ringed{width:min(460px,calc(100vw - 32px));bottom:auto;gap:7px}
-  #jv.jv-ringed .jv-card:not(.jv-show){display:none}
-  #jv.jv-ringed .jv-card.jv-show{animation:jv-rise .22s ease-out}
-  @keyframes jv-rise{from{opacity:0;transform:translateY(-6px)}}
-  #jv.jv-ringed .jv-bar{display:none}
-  #jv.jv-touch.jv-ringed .jv-bar{display:flex;order:1}
-  #jv.jv-ringed .jv-hint{display:block;order:-2}
-  #jv.jv-ringed .jv-card{order:-1}
-  #jv.jv-ringed[data-state=listening] .jv-hint{color:#ffd5dc}
-  @media (prefers-reduced-motion:reduce){#jv *{animation:none!important;transition:none!important}}`;
-  document.head.append(style);
+  // Tailwind (Play CDN, pinned, no build step) styles the voice HUD and panel.
+  // Mobile first: unprefixed classes are the phone layout; sm: (640px and up)
+  // is the desktop one. Preflight is off so the stage keeps its own base styles.
+  await new Promise(resolve => {
+    if (window.tailwind) return resolve();
+    const script = Object.assign(document.createElement('script'), {src: 'https://cdn.tailwindcss.com/3.4.17'});
+    script.onload = script.onerror = resolve;
+    document.head.append(script);
+  });
+  if (window.tailwind) tailwind.config = {
+    corePlugins: {preflight: false},
+    theme: {extend: {
+      colors: {jv: {glass: 'rgba(5,24,26,.8)', sheet: 'rgba(5,24,26,.94)', edge: 'rgba(94,234,212,.32)', ink: '#e6fffc',
+                    muted: '#9cc9c4', ok: '#34d399', warn: '#fbbf24', rec: '#fb7185', teal: '#5eead4', deep: '#0c3436'}},
+      keyframes: {'jv-pulse': {'0%': {boxShadow: '0 0 0 0 rgba(251,113,133,.55)'}, '50%': {boxShadow: '0 0 0 8px rgba(251,113,133,0)'}},
+                  'jv-shine': {to: {backgroundPosition: '-200% 0'}},
+                  'jv-rise': {from: {opacity: '0', transform: 'translateY(-6px)'}}},
+      animation: {'jv-pulse': 'jv-pulse 1.1s ease-in-out infinite', 'jv-shine': 'jv-shine 1.4s linear infinite',
+                  'jv-rise': 'jv-rise .22s ease-out'},
+    }},
+  };
+  else console.warn('Jarvis: Tailwind did not load; the voice controls are unstyled.');
+
+  const GLASS = 'border border-solid border-jv-edge bg-jv-glass backdrop-blur-[14px] shadow-[0_10px_30px_rgba(0,0,0,.35)]';
+  const FONT = '[font-family:system-ui,-apple-system,sans-serif]';
+  // Phones: a docked strip along the bottom edge (safe-area aware), full width.
+  // sm+: a centred column above the stage's help line. .jv-ringed (sm+ only)
+  // anchors it under the ring; the JS sets left/top.
+  const HUD = `group fixed inset-x-0 bottom-0 z-[10000] flex flex-col items-center gap-2 px-3 pt-2
+    pb-[max(12px,env(safe-area-inset-bottom))] text-[15px] leading-snug text-jv-ink pointer-events-none ${FONT}
+    sm:inset-x-auto sm:left-1/2 sm:bottom-16 sm:w-[min(560px,calc(100vw-32px))] sm:-translate-x-1/2 sm:px-0 sm:pb-0 sm:text-sm
+    [&.jv-ringed]:bottom-auto [&.jv-ringed]:w-[min(460px,calc(100vw-32px))] [&.jv-ringed]:gap-[7px]
+    [&_*]:box-border [&_kbd]:rounded-[5px] [&_kbd]:border [&_kbd]:border-solid [&_kbd]:border-jv-edge [&_kbd]:px-1.5
+    [&_kbd]:py-px [&_kbd]:text-[11px] [&_kbd]:font-semibold [&_kbd]:text-jv-ink
+    motion-reduce:[&_*]:!animate-none motion-reduce:[&_*]:!transition-none`;
+  const HINT = `hidden max-w-full truncate text-center text-[12.5px] tracking-[.2px] text-jv-muted
+    [text-shadow:0_1px_8px_rgba(0,0,0,.9)] group-[.jv-ringed]:block group-[.jv-ringed]:-order-2
+    group-data-[state=listening]:text-[#ffd5dc]`;
+  const CARD = `${GLASS} pointer-events-none grid w-full grid-cols-[28px_1fr] gap-x-2.5 gap-y-0.5 rounded-2xl px-4 py-3
+    opacity-0 translate-y-2 transition duration-300 [&.jv-show]:pointer-events-auto [&.jv-show]:opacity-100
+    [&.jv-show]:translate-y-0 group-[.jv-ringed]:-order-1 group-[.jv-ringed]:[&:not(.jv-show)]:hidden
+    group-[.jv-ringed]:[&.jv-show]:animate-jv-rise`;
+  const ICON = 'row-span-3 grid h-7 w-7 place-items-center rounded-full text-[15px] font-bold';
+  const ICON_KIND = {ok: 'bg-[rgba(52,211,153,.18)] text-jv-ok', warn: 'bg-[rgba(251,191,36,.18)] text-jv-warn',
+                     note: 'bg-[rgba(94,234,212,.16)] text-jv-teal'};
+  // Phones: one swipeable row (no hover to bring hidden chips back, so they stay).
+  const CHIPS = `pointer-events-auto flex w-full flex-nowrap justify-start gap-1.5 overflow-x-auto pb-0.5
+    [scrollbar-width:none] [&::-webkit-scrollbar]:hidden transition-opacity duration-300
+    sm:pointer-events-none sm:flex-wrap sm:justify-center sm:overflow-visible [&.jv-hide]:opacity-0
+    [&.jv-hide_button]:pointer-events-none group-hover:[&.jv-hide]:opacity-100 group-hover:[&.jv-hide_button]:pointer-events-auto`;
+  const CHIP = `${GLASS} pointer-events-auto shrink-0 cursor-pointer touch-manipulation whitespace-nowrap rounded-full px-3.5 py-2
+    text-sm text-jv-ink [font-family:inherit] transition-colors hover:border-jv-teal hover:bg-[rgba(12,52,54,.9)]
+    [&.jv-pick]:border-jv-warn sm:px-3 sm:py-[5px] sm:text-[13px]`;
+  const ROW = `flex w-full items-center gap-2 sm:w-auto sm:max-w-full group-[.jv-ringed]:order-1
+    group-[.jv-ringed:not(.jv-touch)]:hidden`;
+  const BAR = `${GLASS} pointer-events-auto flex min-h-[52px] min-w-0 flex-1 cursor-pointer touch-manipulation select-none
+    items-center gap-2.5 rounded-full py-1.5 pl-2 pr-4 transition-[background,border-color,box-shadow] duration-300
+    sm:min-h-[44px] sm:flex-none
+    group-data-[state=armed]:border-jv-teal group-data-[state=armed]:shadow-[0_0_0_4px_rgba(94,234,212,.13),0_10px_30px_rgba(0,0,0,.4)]
+    group-data-[state=listening]:border-jv-rec group-data-[state=listening]:bg-[rgba(60,10,22,.86)]
+    group-data-[state=listening]:shadow-[0_0_0_4px_rgba(251,113,133,.16),0_10px_30px_rgba(0,0,0,.4)]`;
+  const MIC_DOT = `grid h-10 w-10 flex-none place-items-center rounded-full bg-[rgba(94,234,212,.14)] text-jv-teal
+    transition-colors duration-300 sm:h-[30px] sm:w-[30px] [&_svg]:h-[18px] [&_svg]:w-[18px] sm:[&_svg]:h-4 sm:[&_svg]:w-4
+    group-data-[state=armed]:bg-jv-teal group-data-[state=armed]:text-[#04201f]
+    group-data-[state=listening]:animate-jv-pulse group-data-[state=listening]:bg-jv-rec group-data-[state=listening]:text-white
+    group-data-[state=working]:bg-[rgba(94,234,212,.22)] group-data-[state=working]:[&_svg]:animate-spin`;
+  const LABEL = `min-w-0 flex-1 truncate text-jv-muted sm:flex-none [&_b]:font-semibold [&_b]:text-jv-ink
+    group-data-[state=armed]:text-jv-ink group-data-[state=listening]:text-[#ffe4e8]
+    group-data-[state=working]:animate-jv-shine group-data-[state=working]:bg-[linear-gradient(90deg,#9cc9c4_0%,#fff_50%,#9cc9c4_100%)]
+    group-data-[state=working]:bg-[length:200%_100%] group-data-[state=working]:bg-clip-text group-data-[state=working]:text-transparent`;
+  const WAVE = 'hidden h-[26px] w-16 flex-none sm:w-[120px] group-data-[state=armed]:block group-data-[state=listening]:block';
+  const CLOCK = `hidden flex-none text-[13px] tabular-nums text-[#ffd5dc] group-data-[state=armed]:block
+    group-data-[state=armed]:text-jv-muted group-data-[state=listening]:block`;
+  const ROUND = `${GLASS} pointer-events-auto grid h-[52px] w-[52px] flex-none cursor-pointer touch-manipulation place-items-center
+    rounded-full p-0 text-jv-muted transition-colors hover:text-jv-ink sm:h-11 sm:w-11 [&_svg]:h-5 [&_svg]:w-5`;
 
   const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
   const SPIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 9 9"/></svg>';
+  const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>';
   const hud = document.createElement('div');
   hud.id = 'jv';
+  hud.className = HUD;
   // Phones and tablets have no Space key: the mic bar stays visible (even under
-  // the ring) and the hints say "tap the mic".
+  // the ring), the hints say "tap the mic", and a button opens the settings.
   const touch = matchMedia('(pointer: coarse)').matches;
+  const wide = matchMedia('(min-width: 640px)');   // Tailwind's sm
   if (touch) hud.classList.add('jv-touch');
   hud.innerHTML = `
-    <div class="jv-hint" aria-hidden="true"></div>
-    <div class="jv-card" role="status" aria-live="polite"><span class="jv-icon"></span><span class="jv-title"></span><span class="jv-reply"></span><span class="jv-heard"></span></div>
-    <div class="jv-chips" aria-label="Suggestions"></div>
-    <div class="jv-bar" role="button" tabindex="-1" aria-label="Voice: press Space or click to start or stop listening" title="Space or click: start or stop listening">
-      <span class="jv-mic">${MIC}</span><span class="jv-label"></span><canvas width="240" height="52"></canvas><span class="jv-time"></span>
+    <div class="jv-hint ${HINT}" aria-hidden="true"></div>
+    <div class="jv-card ${CARD}" role="status" aria-live="polite"><span class="${ICON}"></span><span class="text-[15px] font-[650]"></span><span class="max-h-[7.2em] overflow-auto opacity-90 empty:hidden"></span><span class="text-[12.5px] text-jv-muted empty:hidden"></span></div>
+    <div class="jv-chips ${CHIPS}" aria-label="Suggestions"></div>
+    <div class="${ROW}">
+      <div class="jv-bar ${BAR}" role="button" tabindex="-1" aria-label="Voice: ${touch ? 'tap' : 'press Space or click'} to start or stop listening" title="Space or click: start or stop listening">
+        <span class="${MIC_DOT}">${MIC}</span><span class="${LABEL}"></span><canvas class="${WAVE}" width="240" height="52"></canvas><span class="${CLOCK}"></span>
+      </div>
+      <button type="button" class="jv-gear ${ROUND}" aria-label="Voice settings" aria-expanded="false" aria-controls="voice-panel" title="Voice settings (V)">${GEAR}</button>
     </div>`;
   document.body.append(hud);
-  const hint = hud.querySelector('.jv-hint');
-  const bar = hud.querySelector('.jv-bar'), micIcon = hud.querySelector('.jv-mic'), label = hud.querySelector('.jv-label');
-  const wave = hud.querySelector('canvas'), clock = hud.querySelector('.jv-time'), chipsBox = hud.querySelector('.jv-chips');
-  const card = hud.querySelector('.jv-card'), cardIcon = card.querySelector('.jv-icon'), cardTitle = card.querySelector('.jv-title');
-  const cardReply = card.querySelector('.jv-reply'), cardHeard = card.querySelector('.jv-heard');
+  const hint = hud.querySelector('.jv-hint'), gear = hud.querySelector('.jv-gear');
+  const bar = hud.querySelector('.jv-bar'), micIcon = bar.firstElementChild, label = micIcon.nextElementSibling;
+  const wave = hud.querySelector('canvas'), clock = wave.nextElementSibling, chipsBox = hud.querySelector('.jv-chips');
+  const card = hud.querySelector('.jv-card'), [cardIcon, cardTitle, cardReply, cardHeard] = card.children;
 
-  // Settings and fallbacks live in the V panel, out of the presenter's way.
+  // Settings and fallbacks: a bottom sheet on phones, a corner card on desktop.
+  const CTRL = `rounded-lg border border-solid border-jv-edge bg-jv-deep px-3 py-2.5 text-base text-[#edffff]
+    [font-family:inherit] sm:px-2.5 sm:py-[7px] sm:text-sm`;
+  const BTN = `${CTRL} cursor-pointer touch-manipulation disabled:cursor-default disabled:opacity-50`;
+  const FIELD = 'mt-3 flex items-center gap-2 sm:mt-2.5';
   const panel = document.createElement('section');
   panel.id = 'voice-panel';
   panel.hidden = true;
+  panel.className = `fixed inset-x-0 bottom-0 z-[10001] max-h-[85vh] overflow-y-auto rounded-t-2xl border border-solid
+    border-jv-edge bg-jv-sheet p-4 pb-[max(16px,env(safe-area-inset-bottom))] text-[15px] leading-normal text-jv-ink
+    shadow-[0_-12px_40px_rgba(0,0,0,.5)] backdrop-blur-[14px] ${FONT} [&_*]:box-border
+    sm:inset-x-auto sm:bottom-auto sm:left-4 sm:top-4 sm:w-[min(340px,calc(100vw-32px))] sm:rounded-[14px] sm:p-3.5
+    sm:text-sm sm:shadow-none`;
   panel.setAttribute('aria-label', 'Voice settings');
-  panel.innerHTML = `<h2>Voice</h2>
-    <p class="sub">${settings.agent ? `Commands and Claude (${settings.agent_model})` : 'Board commands only'} · Whisper ${settings.stt_model}</p>
-    <label>Transcription <select id="voice-source"><option value="server">Whisper on this server</option><option value="browser">Browser speech service</option></select></label>
-    <label><input id="voice-speak" type="checkbox"> Read replies aloud</label>
-    <form><input aria-label="Type a command" placeholder="Type: next slide" maxlength="4000" required><button type="submit">Send</button></form>
-    <div class="row"><button id="voice-record" type="button">Start listening</button><button id="voice-log" type="button" disabled>Trial log (0)</button></div>
-    <p id="voice-status" role="status" aria-live="polite">Press Space (or click the voice bar) to start or stop listening. Press V to close.</p>`;
+  panel.innerHTML = `<div class="flex items-start justify-between gap-3">
+      <div><h2 class="m-0 text-base sm:text-sm">Voice</h2>
+      <p class="mb-2 mt-1 text-[13px] text-jv-muted sm:text-[12.5px]">${settings.agent ? `Commands and Claude (${settings.agent_model})` : 'Board commands only'} · Whisper ${settings.stt_model}</p></div>
+      <button type="button" id="voice-close" class="${BTN} !px-3 leading-none" aria-label="Close voice settings">✕</button></div>
+    <label class="${FIELD} flex-wrap">Transcription <select id="voice-source" class="${CTRL} min-w-0 flex-1"><option value="server">Whisper on this server</option><option value="browser">Browser speech service</option></select></label>
+    <label class="${FIELD}"><input id="voice-speak" type="checkbox" class="h-5 w-5 accent-jv-teal sm:h-4 sm:w-4"> Read replies aloud</label>
+    <form class="mt-3 flex gap-2 sm:mt-2.5 sm:gap-1.5"><input class="${CTRL} min-w-0 flex-1" aria-label="Type a command" placeholder="Type: next slide" maxlength="4000" enterkeyhint="send" required><button type="submit" class="${BTN}">Send</button></form>
+    <div class="mt-3 grid grid-cols-2 gap-2 sm:mt-2.5 sm:flex sm:gap-1.5"><button id="voice-record" type="button" class="${BTN}">Start listening</button><button id="voice-log" type="button" class="${BTN}" disabled>Trial log (0)</button></div>
+    <p id="voice-status" class="mb-0 mt-2 text-[13px] text-jv-muted sm:text-[12.5px]" role="status" aria-live="polite">${touch
+      ? 'Tap the mic to start or stop listening.'
+      : 'Press Space (or click the voice bar) to start or stop listening. Press V to close.'}</p>`;
   document.body.append(panel);
   const record = panel.querySelector('#voice-record'), status = panel.querySelector('#voice-status');
   const form = panel.querySelector('form'), input = form.querySelector('input'), send = form.querySelector('button');
   const source = panel.querySelector('#voice-source'), speak = panel.querySelector('#voice-speak');
   const logButton = panel.querySelector('#voice-log');
+  const showPanel = open => {
+    panel.hidden = !open; gear.setAttribute('aria-expanded', String(open));
+    if (open && !touch) source.focus({preventScroll: true});
+  };
+  gear.addEventListener('click', () => { gear.blur(); showPanel(panel.hidden); });
+  panel.querySelector('#voice-close').addEventListener('click', () => showPanel(false));
   // Per-viewer preference only; works without storage.
   try { speak.checked = localStorage.getItem('jarvis.speak') === '1'; } catch {}
   speak.addEventListener('change', () => { try { localStorage.setItem('jarvis.speak', speak.checked ? '1' : '0'); } catch {} });
@@ -163,7 +183,8 @@
   };
   const hideCardLater = ms => { clearTimeout(idleTimer); idleTimer = setTimeout(() => card.classList.remove('jv-show'), ms); };
   const showCard = (kind, title, reply = '', heard = '', ms = 7000) => {
-    card.className = `jv-card jv-${kind} jv-show`;
+    card.classList.add('jv-show');
+    cardIcon.className = `${ICON} ${ICON_KIND[kind]}`;
     cardIcon.textContent = kind === 'ok' ? '✓' : kind === 'warn' ? '!' : 'i';
     cardTitle.textContent = title; cardReply.textContent = reply; cardHeard.textContent = heard;
     hideCardLater(ms);
@@ -182,12 +203,12 @@
   function showChips(list = suggestions(), pick = false, ms = 9000) {
     chipsBox.replaceChildren(...list.map(text => {
       const chip = document.createElement('button');
-      chip.type = 'button'; chip.textContent = text; if (pick) chip.className = 'jv-pick';
+      chip.type = 'button'; chip.textContent = text; chip.className = CHIP + (pick ? ' jv-pick' : '');
       chip.addEventListener('click', () => { chip.blur(); sendText(text, 'chip'); });
       return chip;
     }));
     chipsBox.classList.remove('jv-hide');
-    clearTimeout(chipTimer); chipTimer = setTimeout(() => chipsBox.classList.add('jv-hide'), ms);
+    clearTimeout(chipTimer); if (!touch) chipTimer = setTimeout(() => chipsBox.classList.add('jv-hide'), ms);
   }
 
   // ---------- what a command did, in words ----------
@@ -479,7 +500,7 @@
   const typing = event => event.target.closest?.('input:not([type=checkbox]), textarea, select, [contenteditable]');
   addEventListener('keydown', event => {
     if (typing(event) || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
-    if (event.code === 'KeyV') { panel.hidden = !panel.hidden; return; }
+    if (event.code === 'KeyV') { showPanel(panel.hidden); return; }
     if (event.code !== 'Space') return;
     event.preventDefault();
     toggle();
@@ -501,7 +522,7 @@
     const [rs, word] = RING_WORDS[hud.dataset.state] || [];
     const level = engine ? engine.level || 0 : recognition ? 0.04 + 0.03 * Math.sin(performance.now() / 200) : 0;
     ring?.set(rs || null, level, word || null);
-    if (el) {
+    if (el && wide.matches) {   // phones keep the HUD docked at the bottom edge
       const r = el.getBoundingClientRect(), half = Math.min(210, innerWidth / 2 - 16);
       // The ring's canvas carries a glow margin; the visible band ends ~12% in.
       const below = r.bottom + 2;

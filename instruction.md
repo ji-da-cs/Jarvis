@@ -37,6 +37,17 @@ listening shows in the voice bar at the bottom instead.
 Each result appears under the ring: what happened, what was heard, and how long
 it took. The buttons below the result are suggestions you can click.
 
+**On a phone** (HTTPS address only; the microphone is blocked on plain HTTP):
+
+1. The mic bar, result card and suggestions sit along the bottom edge. Swipe the
+   suggestions sideways to see them all.
+2. Tap the mic to start listening and tap it again to stop. The bar turns red while
+   it hears you.
+3. The sliders button next to the bar opens settings as a sheet from the bottom:
+   type a command there if speaking is not practical, then close it with ✕.
+4. After "reset" or a clap, the ring is centred and small enough to fit the screen.
+   Turn the phone sideways and the page switches to the desktop layout.
+
 ## 3. What to say
 
 Word order is free ("rotate left" and "left rotate" both work), and "it" means
