@@ -48,7 +48,9 @@ uv cache, smoke screenshot) and `.venv/` (cloud dependencies).
 ## Run modes (`launch.py`)
 
 All modes serve the stage at `http://127.0.0.1:8794/stage.html` (change it with
-`--port`) and queue the demo model on start.
+`--port`). The stage opens with only the ring: no splash screen, ready toast or
+auto-queued model. `#boot` in `stage.html` appears only if loading stalls (12 s)
+or fails.
 
 - **Default (browser mic / "cloud voice")**: on first run it creates `.venv/` from
   `requirements-cloud.txt` (pinned `faster-whisper`, `claude-agent-sdk`, `av`),

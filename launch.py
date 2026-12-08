@@ -182,8 +182,6 @@ def main():
         return 1
     if args.cloud_voice:
         cloud.base = f'http://127.0.0.1:{server.server_port}'
-    stage._CMDS.append({'a': 'hand', 'src': '/media/models/Demo assembly.gltf',
-                        'title': 'Demo assembly'})
     print(f'Motion stage: http://127.0.0.1:{server.server_port}/stage.html', flush=True)
     print('Open in Chrome and allow the camera. Ctrl-C stops this launcher.', flush=True)
     if args.cloud_voice:

@@ -27,9 +27,10 @@ took, plus tappable suggestions for what to say next. Press **V** for voice
 settings (hidden by default). Microphone access is requested only when
 you first talk. Use `--motion-only` to skip voice
 dependencies, or `--voice` for the optional native desktop Backtalk mode.
-A six-piece demo assembly is queued automatically. For model/voice work without
+The stage opens with only the ring; say or type `show Demo assembly` to bring up
+the six-piece demo model. For model/voice work without
 a webcam, append `?camera=0` to the printed stage address; gesture tracking is
-disabled in that mode. Pinch-drag to move it, hold
+disabled in that mode. Pinch-drag to move a model, hold
 still while carrying it to rotate, use two hands to scale, flick to throw, or
 pinch empty space and drag sideways to scrub its exploded view. Tap the ring to
 browse Notes and Props. See the upstream gesture guide in
