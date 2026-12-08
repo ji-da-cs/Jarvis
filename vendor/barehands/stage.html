@@ -1734,6 +1734,9 @@ function dropCursor(i) {
 function hitTest(cur) {
   for (let i = items.length - 1; i >= 0; i--) {
     const c = items[i], r = c.el.getBoundingClientRect();
+    // Jarvis: a hidden item (the ring during slides) has a 0×0 box at the
+    // corner; never let a pinch there grab it.
+    if (!r.width && !r.height) continue;
     if (cur.x > r.left - 24 && cur.x < r.right + 24 &&
         cur.y > r.top - 24 && cur.y < r.bottom + 24) return c;
   }

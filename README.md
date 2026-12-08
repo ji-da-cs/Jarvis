@@ -66,8 +66,9 @@ keep their companion files at the paths referenced by the model.
 ## Present slides
 
 Export your PowerPoint (or Keynote / Google Slides) deck as PDF and drop it into
-`vendor/barehands/media/slides/`. The deck shows full screen *behind* the hands,
-the ring and any 3D model, so you can demo a model live over a slide. Pages are
+`vendor/barehands/media/slides/`. The deck shows full screen *behind* the hands
+and any 3D model, so you can demo a model live over a slide. The ring hides while
+a deck is showing and comes back when the presentation ends. Pages are
 rendered in the browser by [pdf.js](https://mozilla.github.io/pdf.js/), loaded
 from the CDN on first use, the same way three.js and MediaPipe are.
 
