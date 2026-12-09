@@ -1229,6 +1229,9 @@ function applyCmds(cmds) {
     } else if (c.a === "slides") {
       // Jarvis: PDF slide deck as a full-screen backdrop (slides.js)
       window.jarvisSlides?.command(c);
+    } else if (c.a === "timer") {
+      // Jarvis: presenter countdown in the corner (timer.js)
+      window.jarvisTimer?.command(c);
     } else if (c.a === "widget") {
       summonWidget(c.w || "ring");
     } else if (c.a === "scroll_note") {
@@ -3233,6 +3236,7 @@ if (ROLE === "render") {
 }
 </script>
 <script src="/slides.js" defer></script>
+<script src="/timer.js" defer></script>
 <script src="/voice-client.js" defer></script>
 </body>
 </html>

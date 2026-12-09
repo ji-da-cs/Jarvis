@@ -31,8 +31,9 @@ command adapter, a browser-microphone cloud mode, and PDF slide presentation.
 | `tools/voice_bench.py` | Voice benchmark: `replay`, `sweep` (one server per Whisper model), `librispeech` (WER), `summary`. Stdlib only except `librispeech`. |
 | `vendor/backtalk/backtalk/board.py` | **The board adapter.** Turns `board:` directions into validated stage commands. Shared by every mode. |
 | `vendor/barehands/server.py` | Stage server: static files, the `/media` airlock, `/props`, `/state` heartbeat and `/cmd` queue. |
-| `vendor/barehands/stage.html` | The stage UI (about 3k lines). Loads `/slides.js` and `/voice-client.js` at the end. |
+| `vendor/barehands/stage.html` | The stage UI (about 3k lines). Loads `/slides.js`, `/timer.js` and `/voice-client.js` at the end. |
 | `vendor/barehands/slides.js` | Full-screen PDF deck backdrop using pdf.js from the CDN. |
+| `vendor/barehands/timer.js` | Five minute presenter countdown pill (top left, above slides; red in the last 30 s, flashes at 0:00 then hides). |
 | `vendor/barehands/media/{models,fx,holo,misc,slides}/` | Stageable files. The folder decides how a file renders. |
 | `tools/make_fireball.py` | Regenerates `media/models/Fireball.gltf` (parted, animated, self-contained). |
 | `DEMO.md` | Spoken demo script: what to say and what should happen. |
@@ -114,7 +115,7 @@ open stage tab ── POST /state heartbeat ┘  returns up to 8 queued commands
 
 `show NAME`, `hologram NAME` (only `.glb`/`.gltf`), `disassemble` (the stage's
 `explode`), `assemble`, `hover` (each optionally takes a title), `reset`,
-`clear`, `slides [NAME]`, `slides off`, and
+`clear`, `timer start|stop`, `slides [NAME]`, `slides off`, and
 `slide next|previous|first|last|N`.
 
 Spoken hand gestures, all sent as one stage action `pose` (`op` + `dir`):
@@ -157,6 +158,8 @@ Then update the tables in the README.
 `cloud_voice.spoken_slide()` maps natural presentation phrases ("next slide",
 "go to slide three", "end the presentation", an optional "hey Jarvis" prefix) to
 directions. It tolerates Whisper quirks ("slide to" → 2, "slide for" → 4).
+`cloud_voice.spoken_timer()` maps "start/stop the timer" (and "five minute
+timer", "countdown") to `timer start|stop`; it runs before every other router.
 `CloudVoice.answer()` also accepts bare verbs (`show X`, `disassemble`, and so
 on). Everything else goes to the agent, or returns a 503 when agent mode is off.
 

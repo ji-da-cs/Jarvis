@@ -25,6 +25,14 @@ took. The buttons under it suggest what to say next; you can click them too.
 
 ## The script
 
+### 0. Start the clock
+
+| Say | What should happen |
+| --- | --- |
+| "start the timer" | A 5:00 countdown appears top left. It stays over the slides, turns red at 0:30, flashes at 0:00 and hides |
+
+Say "stop the timer" to remove it early.
+
 ### 1. Bring something on stage
 
 | Say | What should happen |

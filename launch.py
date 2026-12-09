@@ -36,7 +36,8 @@ last touched: <<board:scale up|down|reset NAME>>,
 <<board:rotate left|right|up|down|around|reset NAME>>, <<board:spin NAME>>,
 <<board:spin stop>>, <<board:move left|right|up|down|center NAME>>,
 <<board:spread PERCENT NAME>> (explode partway, 0-100) and <<board:remove NAME>>.
-Never invent other tags.
+<<board:timer start>> shows a five minute countdown in the corner and
+<<board:timer stop>> hides it. Never invent other tags.
 Tags execute when their accompanying sentence starts playing. Always include a
 spoken sentence after a tag. Board actions only affect this local visual stage.
 For available models and props read vendor/barehands/media or GET /props at board_url.

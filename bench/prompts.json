@@ -38,6 +38,10 @@
     {"id": "hey-jarvis-next", "text": "hey Jarvis, next slide", "expect": "board:slide next", "kind": "slide"},
     {"id": "end-deck", "text": "end the presentation", "expect": "board:slides off", "kind": "slide"},
 
+    {"id": "start-timer", "text": "start the timer", "expect": "board:timer start", "kind": "exact"},
+    {"id": "five-minute-timer", "text": "Jarvis, start a five minute timer", "expect": "board:timer start", "kind": "exact"},
+    {"id": "stop-timer", "text": "stop the timer", "expect": "board:timer stop", "kind": "exact"},
+
     {"id": "para-assemble", "text": "put it back together", "expect": "board:assemble", "kind": "exact"},
     {"id": "para-explode", "text": "take the model apart so I can see the pieces", "expect": "board:disassemble", "kind": "paraphrase"},
     {"id": "para-show", "text": "bring up the demo model", "expect": "board:show Demo assembly", "kind": "paraphrase"},

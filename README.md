@@ -93,6 +93,16 @@ with `<<board:slide N>>`, and the stage heartbeat reports the current deck and
 page under `slides`. From a terminal: `python3 tools/board.py slides`,
 `python3 tools/board.py "slide next"`, `python3 tools/board.py "slides off"`.
 
+## Presentation timer
+
+Say "start the timer" (or "start a five minute timer", "start the countdown")
+to put a 5:00 countdown in the top-left corner. It stays visible over the
+slides, turns red for the last 30 seconds, flashes at 0:00 and then hides.
+Saying "start the timer" again restarts it from 5:00; "stop the timer" or
+"hide the timer" removes it. These phrases are deterministic, so they work in
+hands-free mode without "Jarvis" and without `--cloud-agent`. Board direction:
+`timer start` / `timer stop` (`python3 tools/board.py "timer start"`).
+
 ## Cloud microphone (browser → server)
 
 The browser now captures **your computer's microphone** and sends the recording

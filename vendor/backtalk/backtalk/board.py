@@ -39,6 +39,9 @@ VERBS = {'disassemble': 'explode', 'assemble': 'assemble', 'hover': 'hover'}
 POSES = {'scale': ('up', 'down', 'reset'),
          'rotate': ('left', 'right', 'up', 'down', 'around', 'reset'),
          'spin': ('start', 'stop'), 'move': ('left', 'right', 'up', 'down', 'center')}
+# Jarvis: the presenter's countdown. "timer" alone starts it.
+TIMER_OPS = {'': 'start', 'start': 'start', 'on': 'start', 'show': 'start', 'restart': 'start',
+             'stop': 'stop', 'off': 'stop', 'hide': 'stop', 'end': 'stop', 'cancel': 'stop'}
 
 
 def on_stage(name, base):
@@ -207,6 +210,10 @@ def command(direction, base):
         return open_deck(find_media(target, base, (DECK_SUFFIX,)))
     if verb == 'slide':
         return {'a': 'slides', 'op': 'go', 'to': slide_target(target)}
+    if verb == 'timer':
+        if target.casefold() not in TIMER_OPS:
+            raise ValueError('Timer needs start or stop')
+        return {'a': 'timer', 'op': TIMER_OPS[target.casefold()]}
     if verb in VERBS:
         return {'a': VERBS[verb], **({'title': target} if target else {})}
     if verb in POSES or verb in ('spread', 'remove'):

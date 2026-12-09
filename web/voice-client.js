@@ -171,7 +171,8 @@
     const deck = slides();
     if (deck) return ['next slide', 'previous slide', deck.pages >= 3 && deck.page !== 3 ? 'go to slide 3' : 'first slide', 'end the presentation'];
     if (lastModel) return ['make it bigger', 'rotate left', 'explode it halfway', 'remove it'];
-    const start = ['show fireball', 'start the presentation', settings.agent ? 'Jarvis, what can you do?' : 'show Demo assembly'];
+    const start = [window.jarvisTimer?.running ? 'show fireball' : 'start the timer', 'start the presentation',
+                   settings.agent ? 'Jarvis, what can you do?' : 'show Demo assembly'];
     return window.jarvisRing?.el?.() ? start : ['reset', ...start];  // reset brings the ring back
   }
   function showChips(list = suggestions(), pick = false, ms = 9000) {
@@ -208,6 +209,7 @@
       }
       case 'slides': return cmd.op === 'open' ? `Presenting ${cmd.title}` : cmd.op === 'close' ? 'Presentation ended'
         : MOVES[cmd.to] || `Slide ${cmd.to}`;
+      case 'timer': return cmd.op === 'start' ? 'Timer · 5:00' : 'Timer stopped';
       default: return 'Done';
     }
   }

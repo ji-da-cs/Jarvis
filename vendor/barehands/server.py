@@ -127,8 +127,9 @@ _STATE = b"{}"          # latest scene state: tracker POSTs, render GETs
 _CMDS = []              # queued board commands (your AI -> tracker)
 _ALLOWED = ("add_img", "add_card", "clear", "reset", "hand", "give",
             "yank", "hover", "scroll_note", "widget", "explode", "assemble",
-            "present", "slides", "pose")
+            "present", "slides", "pose", "timer")
 _SLIDE_OPS = ("open", "go", "close")
+_TIMER_OPS = ("start", "stop")      # Jarvis: the presenter's countdown
 # Jarvis: spoken gesture verbs -> the directions each one accepts.
 _POSE_OPS = {"scale": ("up", "down", "reset"),
              "rotate": ("left", "right", "up", "down", "around", "reset"),
@@ -211,6 +212,8 @@ class Handler(SimpleHTTPRequestHandler):
                         assert to in ("next", "prev", "first", "last") or (
                             isinstance(to, int) and not isinstance(to, bool)
                             and 1 <= to <= 999)
+                if cmd["a"] == "timer":
+                    assert cmd.get("op") in _TIMER_OPS
                 if cmd["a"] == "pose":
                     assert cmd.get("op") in _POSE_OPS
                     assert cmd.get("dir") in _POSE_OPS[cmd["op"]]

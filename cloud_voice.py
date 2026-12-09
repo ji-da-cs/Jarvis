@@ -27,7 +27,7 @@ DEFAULT_AGENT_MODEL = 'claude-sonnet-5-5'
 DEFAULT_BEAM = 3
 # Vocabulary hint for Whisper; stageable file names are appended per turn.
 HINT_WORDS = ('Jarvis, show, hologram, disassemble, assemble, explode, halfway, fully, rotate, '
-              'left, right, bigger, smaller, spin, center, remove, next slide, presentation,')
+              'left, right, bigger, smaller, spin, center, remove, next slide, presentation, timer, countdown,')
 TAGS = re.compile(r'<<([^<>]{1,80})>>')
 NUMBERS = {w: i for i, w in enumerate(
     'zero one two three four five six seven eight nine ten eleven twelve thirteen '
@@ -198,6 +198,26 @@ def spoken_slide(phrase):
     return None
 
 
+TIMER_WORDS = r'(?:timer|countdown|count down|clock)'
+
+
+def spoken_timer(phrase):
+    """Map "start the timer" / "stop the timer" to a board direction, else None.
+
+    The countdown is always five minutes; "a five minute timer" is accepted as
+    the way people naturally say it.
+    """
+    words = re.sub(r'\b(?:a|the|my|our) ', '', clean_phrase(phrase).replace('-', ' '))
+    words = re.sub(r'\b(?:five|5) minutes?\b', 'five minutes', words)
+    if re.fullmatch(rf'(?:start|begin|set|run|show|restart|start up|kick off) (?:five minutes? )?{TIMER_WORDS}'
+                    rf'|(?:start|begin|set|run) five minutes|{TIMER_WORDS} (?:start|on|go)', words):
+        return 'board:timer start'
+    if re.fullmatch(rf'(?:stop|end|hide|cancel|close|kill|remove|clear|dismiss|turn off) {TIMER_WORDS}'
+                    rf'|{TIMER_WORDS} (?:stop|off)', words):
+        return 'board:timer stop'
+    return None
+
+
 # "Jarvis, ..." / "hey Jarvis ..." at the start of an utterance.
 WAKE = re.compile(r"^\W*(?:(?:hey|ok|okay)\W+)?jarvis\b\W*", re.IGNORECASE)
 
@@ -365,6 +385,8 @@ class CloudVoice:
                 '<<board:slide first>>, <<board:slide last>> or <<board:slide N>> '
                 'changes slide; <<board:slides off>> ends the presentation. The '
                 'scene "slides" field says which deck and page is showing. '
+                '<<board:timer start>> shows a five minute countdown in the corner; '
+                '<<board:timer stop>> hides it. '
                 'Do not claim an action rendered; the browser must consume it. '
                 'Do not emit any other tag or filesystem command.'))
         chunks = []
@@ -390,6 +412,10 @@ class CloudVoice:
         phrase = text.strip().rstrip('.!?').strip()
         addressed = bool(WAKE.match(phrase))
         command_phrase = WAKE.sub('', phrase) or phrase
+        timer = spoken_timer(phrase)
+        if timer:
+            self.route = 'direct'
+            return f'<<{timer}>>' + ('Timer started.' if timer.endswith('start') else 'Timer stopped.')
         slide = spoken_slide(phrase)
         if slide:
             self.route = 'slide'
@@ -405,7 +431,7 @@ class CloudVoice:
             self.route = 'pose'
             return f'<<{posed}>>'
         direct = re.fullmatch(r'(show|hologram|disassemble|assemble|hover|reset|clear|slides?|'
-                              r'scale|rotate|spin|move|spread|remove)(?:\s+(.+))?',
+                              r'scale|rotate|spin|move|spread|remove|timer)(?:\s+(.+))?',
                               command_phrase, re.IGNORECASE)
         if direct:
             verb, target = direct.groups()

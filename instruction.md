@@ -106,6 +106,16 @@ The fireball's tail shows which way it faces, so each turn is easy to see.
 | "next slide", "go back", "go to slide three", "first slide", "last slide" | Changes slide |
 | "end the presentation" | Closes the deck |
 
+### Timer
+
+| Say any of | Result |
+| --- | --- |
+| "start the timer", "start a five minute timer", "start the countdown" | A 5:00 countdown appears top left, also over slides |
+| "start the timer" again, "restart the timer" | Back to 5:00 |
+| (wait until 0:30) | The digits turn red |
+| (wait until 0:00) | It flashes for about 4 seconds, then hides |
+| "stop the timer", "hide the timer", "cancel the countdown" | The timer disappears |
+
 ### Claude (start with "Jarvis")
 
 | Say | Result |
