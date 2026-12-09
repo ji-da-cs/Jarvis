@@ -62,6 +62,17 @@
   }
   const counter = () => `${deck.title} · ${page} / ${deck.pages}`;
 
+  // Showing the deck always brings the webcam corner preview with it, on
+  // every open (first or reopen), and again whenever the camera (re)starts.
+  function present(on) {
+    document.body.classList.toggle("slides-on", on);
+    document.body.classList.toggle("slides-pip", on && !!(cam && cam.srcObject));
+    if (!on) document.body.classList.remove("pip-off");   // H hides it for this showing only
+  }
+  cam?.addEventListener("loadedmetadata", () => {
+    if (document.body.classList.contains("slides-on")) present(true);
+  });
+
   async function loadLib() {
     if (!lib) {
       lib = await import(PDFJS + "pdf.min.mjs");
@@ -112,7 +123,7 @@
 
   async function open(src, title) {
     if (deck && deck.src === src) {
-      document.body.classList.add("slides-on");
+      present(true);
       return show(page);
     }
     say(`opening ${title || "slides"}…`, 0);
@@ -125,8 +136,7 @@
       cache = new Map();
       root.replaceChildren();
       showing = null;
-      document.body.classList.add("slides-on");
-      document.body.classList.toggle("slides-pip", !!(cam && cam.srcObject));
+      present(true);
       await show(1);
     } catch (error) {
       console.error("[slides]", error);
@@ -135,7 +145,7 @@
   }
 
   function close() {
-    document.body.classList.remove("slides-on", "slides-pip");
+    present(false);
     if (deck) say(`${deck.title} closed`, 1500);
     setTimeout(() => { if (!document.body.classList.contains("slides-on")) badge.hidden = true; }, 1600);
   }
