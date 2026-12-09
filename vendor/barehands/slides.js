@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 // Jarvis slides: present a PDF deck (e.g. PowerPoint exported as PDF) as a
 // full-screen backdrop on the stage. Hands and 3D models stay on top, so a
-// model can be demoed live over a slide. The ring hides while a deck shows
-// (the voice HUD falls back to its bottom bar) and returns when it closes. Pages render in the browser with
+// model can be demoed live over a slide. The ring and its orbs hide while a
+// deck shows (the voice HUD falls back to its bottom bar) and return when it
+// closes. Pages render in the browser with
 // pdf.js from the CDN, the same way three.js and MediaPipe already arrive.
 //
 // Driven by the "slides" board command ({a:"slides", op:"open"|"go"|"close"}),
@@ -23,7 +24,8 @@
                   pointer-events:none; transition:opacity .6s; }
   body.slides-on #slides { display:block; }
   body.slides-on #hint { display:none; }
-  body.slides-on .ringcard { display:none; }
+  /* the ring and its orbs (Notes, Props) step aside for the deck */
+  body.slides-on .ringcard, body.slides-on .card.orb { display:none; }
   /* the webcam shrinks to a corner preview so the presenter still sees themself */
   body.slides-pip #cam { inset:auto; right:18px; bottom:18px; width:min(20vw,280px);
                          height:auto; aspect-ratio:16/9; z-index:1; border-radius:12px;
