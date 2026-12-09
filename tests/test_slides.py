@@ -107,6 +107,8 @@ class SlideDeckTests(unittest.TestCase):
         self.assertIn('slides/Progress update.pdf', request(self.base, '/props')['dirs'][1]['items'])
         with urlopen(self.base + '/media/slides/Progress%20update.pdf', timeout=5) as response:
             self.assertEqual(response.headers['Content-Type'], 'application/pdf')
+            # A deck replaced under the same name must not be served from cache.
+            self.assertEqual(response.headers['Cache-Control'], 'no-cache')
             self.assertTrue(response.read().startswith(b'%PDF'))
 
     def test_board_directions(self):

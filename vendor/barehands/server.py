@@ -165,6 +165,10 @@ class Handler(SimpleHTTPRequestHandler):
         # Jarvis: the stage's scripts too, or a reload keeps stale slides.js
         if self.path.split("?")[0].endswith(("stage.html", ".js")):
             self.send_header("Cache-Control", "no-store")
+        # Jarvis: media (slide PDFs, models) is revalidated on every load, so a
+        # file replaced under the same name shows up; unchanged files get a 304.
+        elif self.path.split("?")[0].startswith("/media/"):
+            self.send_header("Cache-Control", "no-cache")
         super().end_headers()
 
     def __init__(self, *a, **k):
